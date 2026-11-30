@@ -38,6 +38,8 @@ class SignatureVerifierTest : public testing::Test {
     std::filesystem::remove_all(directory_, error);
   }
 
+  [[nodiscard]] const std::filesystem::path& directory() const { return directory_; }
+
   [[nodiscard]] std::filesystem::path policy() const { return directory_ / "policy.json"; }
 
   void write_policy(std::string_view content) const {
@@ -73,6 +75,7 @@ class SignatureVerifierTest : public testing::Test {
     EXPECT_EQ(result.error().reason, reason) << name;
   }
 
+ private:
   std::filesystem::path directory_;
 };
 
@@ -192,13 +195,15 @@ TEST_F(SignatureVerifierTest, FailsClosedForInvalidCrlOrIntermediateSigner) {
   expect_rejection(*verifier.value(), "sig-intermediate.der", SignatureFailure::untrusted);
 }
 
-TEST_F(SignatureVerifierTest, RequiresExplicitProvisionAndPreservesUnsupportedPolicy) {
+TEST_F(SignatureVerifierTest, RequiresExplicitProvision) {
   const auto missing =
       open("trust-two", "revocation-list.pem", "retired-none.txt", PolicyOpen::deployed);
   ASSERT_FALSE(missing);
   EXPECT_EQ(missing.error().code, Errc::not_found);
   EXPECT_FALSE(std::filesystem::exists(policy()));
+}
 
+TEST_F(SignatureVerifierTest, PreservesUnsupportedPolicy) {
   constexpr std::string_view future =
       R"({"format_version":2,"revoked_certificates":[],"retired_root_spki_sha256":[]})";
   write_policy(future);
@@ -283,7 +288,7 @@ TEST_F(SignatureVerifierTest, RejectsUnprotectedPolicyAndInvalidRetirementInput)
 }
 
 TEST_F(SignatureVerifierTest, RetainedVersionGateRejectsRevokedOnlyVersionAndWrongLayer) {
-  const auto retained = directory_ / "versions" / "2.2.0";
+  const auto retained = directory() / "versions" / "2.2.0";
   std::filesystem::create_directories(retained);
   std::ofstream(retained / "manifest.json") << read_fixture("manifest.json");
   std::ofstream(retained / "manifest.json.sig", std::ios::binary)

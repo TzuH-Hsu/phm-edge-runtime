@@ -159,15 +159,15 @@ std::string spki_sha256(X509& cert) {
   constexpr unsigned int kNibble = 4;
   std::string text;
   for (const auto byte : digest) {
-    text += kHex[byte >> kNibble];
-    text += kHex[byte & 0x0fU];
+    text += kHex.at(byte >> kNibble);
+    text += kHex.at(byte & 0x0fU);
   }
   return text;
 }
 
 std::string serial_hex(const ASN1_INTEGER* serial) {
   const detail::BnPtr number{ASN1_INTEGER_to_BN(serial, nullptr)};
-  if (!number || BN_is_zero(number.get()) || BN_is_negative(number.get())) {
+  if (!number || BN_is_zero(number.get()) != 0 || BN_is_negative(number.get()) != 0) {
     return {};
   }
   const std::unique_ptr<char, detail::OpenSslBufferDeleter> hex{BN_bn2hex(number.get())};
@@ -482,7 +482,7 @@ Expected<std::unique_ptr<SignatureVerifier>> SignatureVerifier::create(
     if (!roots) {
       return Unexpected<Error>{roots.error()};
     }
-    const auto retired = merge_retirements(paths.retired_roots, deny);
+    auto retired = merge_retirements(paths.retired_roots, deny);
     if (!retired) {
       return retired;
     }

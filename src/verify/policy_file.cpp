@@ -45,6 +45,11 @@ class File {
   int fd_;
 };
 
+int open_file(int directory, const char* name, int flags, mode_t mode = 0) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg) - POSIX openat mode argument.
+  return ::openat(directory, name, flags, mode);
+}
+
 Unexpected<Error> policy_error(Errc code, const fs::path& path, std::string_view message) {
   return make_error(code, path.string() + ": " + std::string(message));
 }
@@ -88,10 +93,11 @@ bool read_revocations(const Json& list, DenyPolicy& policy) {
         !entry.contains("serial")) {
       return false;
     }
-    const auto* issuer = entry["issuer_spki_sha256"].get_ptr<const std::string*>();
-    if (issuer == nullptr || !valid_spki(*issuer) || !valid_serial(entry["serial"]) ||
+    const auto* issuer = entry.at("issuer_spki_sha256").get_ptr<const std::string*>();
+    if (issuer == nullptr || !valid_spki(*issuer) || !valid_serial(entry.at("serial")) ||
         !policy.revoked_certificates
-             .insert({.issuer_spki_sha256 = *issuer, .serial = entry["serial"].get<std::string>()})
+             .insert(
+                 {.issuer_spki_sha256 = *issuer, .serial = entry.at("serial").get<std::string>()})
              .second) {
       return false;
     }
@@ -142,17 +148,17 @@ Json parse_unique_object(std::string_view text) {
 Expected<DenyPolicy> parse_policy(std::string_view text, const fs::path& path) {
   const auto object = parse_unique_object(text);
   if (!object.is_object() || !object.contains("format_version") ||
-      !object["format_version"].is_number_integer()) {
+      !object.at("format_version").is_number_integer()) {
     return policy_error(Errc::parse_failed, path, "invalid policy JSON or format version");
   }
-  if (object["format_version"] != 1) {
+  if (object.at("format_version") != 1) {
     return policy_error(Errc::unsupported_format, path, "unsupported policy format version");
   }
   DenyPolicy policy;
   if (object.size() != 3 || !object.contains("revoked_certificates") ||
       !object.contains("retired_root_spki_sha256") ||
-      !read_revocations(object["revoked_certificates"], policy) ||
-      !read_retirements(object["retired_root_spki_sha256"], policy)) {
+      !read_revocations(object.at("revoked_certificates"), policy) ||
+      !read_retirements(object.at("retired_root_spki_sha256"), policy)) {
     return policy_error(Errc::parse_failed, path, "invalid policy fields");
   }
   return policy;
@@ -171,8 +177,8 @@ std::string serialize_policy(const DenyPolicy& policy) {
 }
 
 Expected<DenyPolicy> read_policy(int directory, const fs::path& path, PolicyOpen mode) {
-  const File file(
-      ::openat(directory, path.filename().c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
+  const File file(open_file(directory, path.filename().c_str(),
+                            O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
   if (!file.valid()) {
     const int error = errno;
     if (error == ENOENT && mode == PolicyOpen::provision) {
@@ -210,10 +216,10 @@ bool write_all(int fd, std::string_view text) {
 }
 
 bool sync_file(int fd) {
-  int result = 0;
-  do {
+  auto result = ::fsync(fd);
+  while (result < 0 && errno == EINTR) {
     result = ::fsync(fd);
-  } while (result < 0 && errno == EINTR);
+  }
   return result == 0;
 }
 
@@ -224,8 +230,8 @@ Expected<Done> replace_policy(int directory, const fs::path& path, const DenyPol
   if (::unlinkat(directory, temporary.c_str(), 0) != 0 && errno != ENOENT) {
     return io_error(path, "clear uncommitted policy");
   }
-  const File file(::openat(directory, temporary.c_str(),
-                           O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, kPrivate));
+  const File file(open_file(directory, temporary.c_str(),
+                            O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, kPrivate));
   if (!file.valid()) {
     return io_error(path, "create temporary policy");
   }
@@ -243,10 +249,10 @@ Expected<Done> replace_policy(int directory, const fs::path& path, const DenyPol
 }
 
 bool lock_exclusive(int fd) {
-  int result = 0;
-  do {
+  auto result = ::flock(fd, LOCK_EX);
+  while (result < 0 && errno == EINTR) {
     result = ::flock(fd, LOCK_EX);
-  } while (result < 0 && errno == EINTR);
+  }
   return result == 0;
 }
 
@@ -266,7 +272,8 @@ Expected<DenyPolicy> commit_policy(const fs::path& path, PolicyOpen mode,
       path.native().find('\0') != std::string::npos) {
     return policy_error(Errc::invalid_argument, path, "invalid persistent policy path");
   }
-  const File directory(::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
+  const File directory(
+      open_file(AT_FDCWD, parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
   if (!directory.valid()) {
     return io_error(path, "open policy directory");
   }
@@ -274,8 +281,8 @@ Expected<DenyPolicy> commit_policy(const fs::path& path, PolicyOpen mode,
     return policy_error(Errc::io_failed, path, "policy directory is not protected");
   }
   const auto lock_name = name + ".lock";
-  const File lock(::openat(directory.get(), lock_name.c_str(),
-                           O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, kPrivate));
+  const File lock(open_file(directory.get(), lock_name.c_str(),
+                            O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, kPrivate));
   if (!lock.valid()) {
     return io_error(path, "open policy lock");
   }
