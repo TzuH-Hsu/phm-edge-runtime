@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Package configuration installed with the library. The static library links
-# SQLite 3 and the platform thread library, so a consumer's find_package of
-# this package finds both before it imports the target.
+# SQLite 3, OpenSSL and the platform thread library. Resolve them before
+# importing the target.
 include(CMakeFindDependencyMacro)
 find_dependency(SQLite3)
 find_dependency(Threads)
+find_dependency(OpenSSL 3.0 COMPONENTS Crypto)
 
 # FindSQLite3 names its target SQLite3::SQLite3 from CMake 4.3 on and
 # SQLite::SQLite3 before; the library may have been built with either.

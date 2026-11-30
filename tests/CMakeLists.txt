@@ -60,3 +60,29 @@ foreach(test_name state_document_test state_store_test state_resume_test)
 endforeach()
 target_include_directories(state_store_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(state_resume_test PRIVATE nlohmann_json::nlohmann_json)
+
+# Prefer the CLI next to the selected OpenSSL 3 libraries.
+find_program(PHM_OPENSSL_PROGRAM openssl HINTS "${OPENSSL_INCLUDE_DIR}/../bin" NO_DEFAULT_PATH)
+find_program(PHM_OPENSSL_PROGRAM openssl REQUIRED)
+set(signature_fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures/signature")
+add_test(NAME signature_data
+  COMMAND "${CMAKE_COMMAND}" -E env "OPENSSL=${PHM_OPENSSL_PROGRAM}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/signature/generate.sh" "${signature_fixture_dir}")
+set_tests_properties(signature_data PROPERTIES FIXTURES_SETUP signature_data)
+
+add_executable(signature_verifier_test unit/signature_verifier_test.cpp)
+target_link_libraries(signature_verifier_test PRIVATE phm_edge_runtime::phm_edge_runtime GTest::gtest_main)
+target_compile_definitions(signature_verifier_test PRIVATE PHM_TEST_SIGNATURE_DIR="${signature_fixture_dir}")
+phm_runtime_set_warnings(signature_verifier_test)
+gtest_discover_tests(signature_verifier_test DISCOVERY_MODE PRE_TEST
+  PROPERTIES FIXTURES_REQUIRED signature_data)
+
+foreach(test_name manifest_parse_test manifest_checks_test)
+  phm_runtime_add_unit_test(${test_name}
+    SOURCES unit/${test_name}.cpp
+    LIBS phm_edge_runtime::phm_edge_runtime nlohmann_json::nlohmann_json
+  )
+  target_include_directories(${test_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_definitions(${test_name} PRIVATE
+    PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+endforeach()
