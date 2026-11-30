@@ -75,6 +75,19 @@ TEST(StateDocument, DefaultsAllAbsentOptionalFields) {
   EXPECT_EQ(decoded.value(), expected);
 }
 
+TEST(StateDocument, KnownHealthFieldsTakePrecedence) {
+  StateDocument document;
+  document.health.healthy = true;
+  document.health.unmet = {"queue_writes"};
+  document.health.recovery_attempts = 2;
+  const auto expected = document;
+  document.health.unknown = {{"healthy", "false"}, {"recovery_attempts", "9"}, {"unmet", "[]"}};
+
+  const auto decoded = decode_state_document(encode_state_document(document));
+  ASSERT_TRUE(decoded) << decoded.error().message;
+  EXPECT_EQ(decoded.value(), expected);
+}
+
 TEST(StateDocument, RoundTripsAbsentCompleteAndPartialImageMarkers) {
   const auto decoded = decode_state_document(R"({
     "format_version":1,"revision":1,"channels":{
