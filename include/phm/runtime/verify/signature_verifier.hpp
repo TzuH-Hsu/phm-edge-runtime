@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
 
+#include "phm/runtime/channel_kind.hpp"
 #include "phm/runtime/error.hpp"
 #include "phm/runtime/result.hpp"
 
@@ -28,11 +31,12 @@ struct SignerInfo {
 enum class SignatureFailure : std::uint8_t {
   malformed,           // not DER CMS SignedData, content attached, or not exactly one signer
   bad_signature,       // the signature does not match the content
-  untrusted,           // the signer does not chain to a root in the trust root
-  revoked,             // a certificate in the chain is on the revocation list
-  revocation_unknown,  // the revocation list has no CRL from a CA in the chain
+  untrusted,           // the signer is not a leaf issued directly by an eligible root
+  revoked,             // the issuer key and signer serial are in the persisted deny policy
+  revocation_unknown,  // reserved for callers of the earlier verifier interface
   bad_certificate,     // the signing certificate has no single usable Subject CN, or its
                        // keyUsage extension is present without digitalSignature
+  wrong_role,          // installed manifest signer is for a different release layer
 };
 
 struct SignatureRejection {
@@ -59,18 +63,42 @@ class SignatureCheck {
                                             std::span<const std::byte> signature_der) const = 0;
 };
 
-// Verifies detached CMS signatures against the roots in a trust root directory
-// and the CRLs in a revocation list file. Certificate and CRL validity periods
-// are never checked. Immutable after create(); verify() may be called from any
-// number of threads at once.
+// The authenticated image supplies the first three inputs. The caller supplies
+// a protected policy location on persistent storage, shared by all slots and
+// trusted policy writers. All paths are explicit.
+struct TrustPolicyPaths {
+  std::filesystem::path roots;          // PEM bundle or a directory of regular *.pem files
+  std::filesystem::path crls;           // concatenated full PEM CRLs
+  std::filesystem::path retired_roots;  // one lowercase SPKI SHA-256 per line
+  std::filesystem::path policy;         // persisted UTF-8 JSON v1
+};
+
+enum class PolicyOpen : std::uint8_t {
+  deployed,   // requires an existing policy
+  provision,  // permits creation from authenticated, approved cumulative inputs
+};
+
+struct RevokedCertificate {
+  std::string issuer_spki_sha256;
+  std::string serial;  // lowercase positive hexadecimal without padding
+
+  friend auto operator<=>(const RevokedCertificate&, const RevokedCertificate&) = default;
+};
+
+struct DenyPolicy {
+  std::set<RevokedCertificate> revoked_certificates;
+  std::set<std::string> retired_root_spki_sha256;
+};
+
+// Immutable directory-release verifier. Certificate and CRL time windows do
+// not gate verification. Reuse one instance for boot, activation and rollback.
 class SignatureVerifier final : public SignatureCheck {
  public:
-  // Loads every regular file whose name ends in ".pem" in trust_root_dir (not
-  // recursive; each may hold one or more certificates) and every CRL in
-  // revocation_list_file.
+  // Validates and durably commits the cumulative deny policy before returning
+  // a verifier. Policy and image input failures are operational errors. Block
+  // activation and app startup on any such error; keep recovery polling active.
   [[nodiscard]] static Expected<std::unique_ptr<SignatureVerifier>> create(
-      const std::filesystem::path& trust_root_dir,
-      const std::filesystem::path& revocation_list_file);
+      const TrustPolicyPaths& paths, PolicyOpen mode = PolicyOpen::deployed);
 
   SignatureVerifier(const SignatureVerifier&) = delete;
   SignatureVerifier& operator=(const SignatureVerifier&) = delete;
@@ -80,6 +108,16 @@ class SignatureVerifier final : public SignatureCheck {
 
   [[nodiscard]] VerifyResult verify(std::span<const std::byte> content,
                                     std::span<const std::byte> signature_der) const override;
+
+  // Reverify original manifest bytes from an installed version directory and
+  // require the signer role for the app or model layer before compatibility
+  // checks. The caller resolves the version and owns activation and reporting.
+  [[nodiscard]] VerifyResult verify_installed(const std::filesystem::path& version_dir,
+                                              ChannelKind kind) const;
+
+  // Committed denials, also available to consumers preparing native trust
+  // inputs. This is not a signed CRL or proof of CRL coverage.
+  [[nodiscard]] const DenyPolicy& deny_policy() const noexcept;
 
   [[nodiscard]] std::size_t root_count() const noexcept;  // for the start-up log
   [[nodiscard]] std::size_t crl_count() const noexcept;   // for the start-up log

@@ -5,7 +5,9 @@
 #include <openssl/pem.h>
 #include <openssl/x509v3.h>
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
@@ -18,8 +20,10 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include "verify/openssl_ptr.hpp"
+#include "verify/policy_file.hpp"
 
 namespace phm::runtime::verify {
 namespace {
@@ -100,8 +104,8 @@ constexpr PemBoundaries kCertificate{.begin = "-----BEGIN CERTIFICATE-----",
 constexpr PemBoundaries kCrl{.begin = "-----BEGIN X509 CRL-----", .end = "-----END X509 CRL-----"};
 
 template <typename AddBlock>
-Expected<std::size_t> load_pem(X509_STORE& store, const fs::path& path, PemBoundaries boundaries,
-                               AddBlock add) {
+Expected<std::size_t> load_pem(const fs::path& path, PemBoundaries boundaries, AddBlock add,
+                               bool allow_empty = false) {
   const auto contents = read_file(path);
   if (!contents) {
     return Unexpected<Error>{contents.error()};
@@ -118,63 +122,251 @@ Expected<std::size_t> load_pem(X509_STORE& store, const fs::path& path, PemBound
     }
     const auto block_size = end + boundaries.end.size();
     const auto bio = memory_bio(remaining.data(), block_size);
-    if (!bio || !add(store, *bio)) {
+    if (!bio || !add(*bio)) {
       return path_error(Errc::config_invalid, path, "invalid PEM certificate or CRL");
     }
     ++count;
     remaining.remove_prefix(block_size);
     start = remaining.find_first_not_of(" \t\r\n");
   }
-  if (count == 0) {
+  if (count == 0 && !allow_empty) {
     return path_error(Errc::config_invalid, path, "no PEM blocks");
   }
   return count;
 }
 
-bool add_root(X509_STORE& store, BIO& bio) {
-  const detail::CertificatePtr cert{PEM_read_bio_X509(&bio, nullptr, nullptr, nullptr)};
+struct Root {
+  detail::CertificatePtr certificate;
+  detail::StorePtr store;
+  std::string id;
+  bool has_crl = false;
+};
+
+std::string spki_sha256(X509& cert) {
+  constexpr std::size_t kSha256Size = 32;
+  std::array<unsigned char, kSha256Size> digest{};
+  unsigned int size = 0;
+  unsigned char* encoded = nullptr;
+  const auto encoded_size = i2d_X509_PUBKEY(X509_get_X509_PUBKEY(&cert), &encoded);
+  const std::unique_ptr<unsigned char, detail::OpenSslBufferDeleter> der{encoded};
+  if (encoded_size <= 0 ||
+      EVP_Digest(der.get(), static_cast<std::size_t>(encoded_size), digest.data(), &size,
+                 EVP_sha256(), nullptr) != 1 ||
+      size != digest.size()) {
+    return {};
+  }
+  constexpr std::string_view kHex = "0123456789abcdef";
+  constexpr unsigned int kNibble = 4;
+  std::string text;
+  for (const auto byte : digest) {
+    text += kHex[byte >> kNibble];
+    text += kHex[byte & 0x0fU];
+  }
+  return text;
+}
+
+std::string serial_hex(const ASN1_INTEGER* serial) {
+  const detail::BnPtr number{ASN1_INTEGER_to_BN(serial, nullptr)};
+  if (!number || BN_is_zero(number.get()) || BN_is_negative(number.get())) {
+    return {};
+  }
+  const std::unique_ptr<char, detail::OpenSslBufferDeleter> hex{BN_bn2hex(number.get())};
+  if (!hex) {
+    return {};
+  }
+  std::string_view padded(hex.get());
+  padded.remove_prefix(padded.find_first_not_of('0'));
+  std::string text(padded);
+  std::ranges::transform(text, text.begin(),
+                         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return text;
+}
+
+bool add_root(std::vector<Root>& roots, BIO& bio) {
+  detail::CertificatePtr cert{PEM_read_bio_X509(&bio, nullptr, nullptr, nullptr)};
   if (!cert || (X509_get_extension_flags(cert.get()) & EXFLAG_BCONS) == 0 ||
       X509_check_ca(cert.get()) == 0) {
     return false;
   }
-  // A matching subject and issuer alone does not make a trust anchor self-signed.
   auto* key = X509_get0_pubkey(cert.get());
-  return X509_check_issued(cert.get(), cert.get()) == X509_V_OK && key != nullptr &&
-         X509_verify(cert.get(), key) == 1 && X509_STORE_add_cert(&store, cert.get()) == 1;
+  auto id = spki_sha256(*cert);
+  if (id.empty() || key == nullptr || X509_check_issued(cert.get(), cert.get()) != X509_V_OK ||
+      X509_verify(cert.get(), key) != 1) {
+    return false;
+  }
+  if (std::ranges::any_of(roots, [&](const Root& root) {
+        return root.id == id && X509_cmp(root.certificate.get(), cert.get()) == 0;
+      })) {
+    return true;
+  }
+  detail::StorePtr store{X509_STORE_new()};
+  if (!store || X509_STORE_set_flags(store.get(), X509_V_FLAG_NO_CHECK_TIME) != 1 ||
+      X509_STORE_add_cert(store.get(), cert.get()) != 1) {
+    return false;
+  }
+  roots.push_back({.certificate = std::move(cert), .store = std::move(store), .id = std::move(id)});
+  return true;
 }
 
-bool add_crl(X509_STORE& store, BIO& bio) {
-  const detail::CrlPtr crl{PEM_read_bio_X509_CRL(&bio, nullptr, nullptr, nullptr)};
-  return crl && X509_STORE_add_crl(&store, crl.get()) == 1;
-}
-
-Expected<std::size_t> load_roots(X509_STORE& store, const fs::path& directory) {
+Expected<std::vector<Root>> load_roots(const fs::path& path) {
   std::error_code error;
-  std::size_t count = 0;
-  for (fs::directory_iterator it(directory, error), end; !error && it != end; it.increment(error)) {
-    const auto& path = it->path();
-    if (path.extension() != ".pem") {
+  const auto status = fs::status(path, error);
+  if (error) {
+    return path_error(file_error(error), path, error.message());
+  }
+  std::vector<Root> roots;
+  const auto add = [&](BIO& bio) { return add_root(roots, bio); };
+  if (fs::is_regular_file(status)) {
+    const auto loaded = load_pem(path, kCertificate, add);
+    if (!loaded) {
+      return Unexpected<Error>{loaded.error()};
+    }
+    return roots;
+  }
+  for (fs::directory_iterator it(path, error), end; !error && it != end; it.increment(error)) {
+    if (it->path().extension() != ".pem") {
       continue;
     }
-    const auto status = it->symlink_status(error);
+    const auto file_status = it->symlink_status(error);
     if (error) {
-      return path_error(file_error(error), path, error.message());
+      return path_error(file_error(error), it->path(), error.message());
     }
-    if (fs::is_regular_file(status)) {
-      const auto added = load_pem(store, path, kCertificate, add_root);
-      if (!added) {
-        return Unexpected<Error>{added.error()};
-      }
-      count += added.value();
+    if (!fs::is_regular_file(file_status)) {
+      continue;
+    }
+    const auto loaded = load_pem(it->path(), kCertificate, add);
+    if (!loaded) {
+      return Unexpected<Error>{loaded.error()};
     }
   }
   if (error) {
-    return path_error(file_error(error), directory, error.message());
+    return path_error(file_error(error), path, error.message());
   }
-  if (count == 0) {
-    return path_error(Errc::config_invalid, directory, "no PEM root certificates");
+  if (roots.empty()) {
+    return path_error(Errc::config_invalid, path, "no PEM root certificates");
   }
-  return count;
+  return roots;
+}
+
+Expected<Done> merge_retirements(const fs::path& path, DenyPolicy& policy) {
+  const auto file = read_file(path);
+  if (!file) {
+    return Unexpected<Error>{file.error()};
+  }
+  std::string_view remaining = file.value();
+  while (!remaining.empty()) {
+    const auto end = remaining.find('\n');
+    auto id = remaining.substr(0, end);
+    if (id.ends_with('\r') && end != std::string_view::npos) {
+      id.remove_suffix(1);
+    }
+    if (!detail::valid_spki(id)) {
+      return path_error(Errc::config_invalid, path, "invalid retired root key identifier");
+    }
+    policy.retired_root_spki_sha256.emplace(id);
+    remaining.remove_prefix(end == std::string_view::npos ? remaining.size() : end + 1);
+  }
+  return Done{};
+}
+
+bool full_crl(const X509_CRL& crl) {
+  // Check time encodings without comparing their values with the wall clock.
+  const auto* next_update = X509_CRL_get0_nextUpdate(&crl);
+  if (ASN1_TIME_check(X509_CRL_get0_lastUpdate(&crl)) != 1 ||
+      (next_update != nullptr && ASN1_TIME_check(next_update) != 1)) {
+    return false;
+  }
+  // Complete direct CRLs need no issuing distribution point. An unrestricted
+  // IDP is also acceptable. Any partitioning or delegation is out of profile.
+  int critical = -1;
+  const detail::OpenSslPtr<ISSUING_DIST_POINT, ISSUING_DIST_POINT_free> scope{
+      static_cast<ISSUING_DIST_POINT*>(
+          X509_CRL_get_ext_d2i(&crl, NID_issuing_distribution_point, &critical, nullptr))};
+  if ((!scope && critical != -1) ||
+      (scope && (scope->distpoint != nullptr || scope->onlysomereasons != nullptr ||
+                 scope->indirectCRL != 0 || scope->onlyuser != 0 || scope->onlyCA != 0 ||
+                 scope->onlyattr != 0))) {
+    return false;
+  }
+  for (int index = 0; index < X509_CRL_get_ext_count(&crl); ++index) {
+    auto* extension = X509_CRL_get_ext(&crl, index);
+    const auto nid = OBJ_obj2nid(X509_EXTENSION_get_object(extension));
+    if (nid == NID_delta_crl ||
+        (X509_EXTENSION_get_critical(extension) != 0 && nid != NID_issuing_distribution_point &&
+         nid != NID_authority_key_identifier && nid != NID_crl_number)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool authorizes_crl(X509& root, X509_CRL& crl, const AUTHORITY_KEYID* authority) {
+  const auto flags = X509_get_extension_flags(&root);
+  return X509_NAME_cmp(X509_get_subject_name(&root), X509_CRL_get_issuer(&crl)) == 0 &&
+         ((flags & EXFLAG_KUSAGE) == 0 || (X509_get_key_usage(&root) & KU_CRL_SIGN) != 0) &&
+         (authority == nullptr || X509_check_akid(&root, authority) == X509_V_OK) &&
+         X509_CRL_verify(&crl, X509_get0_pubkey(&root)) == 1;
+}
+
+bool permanent_revocation(const X509_REVOKED& revoked) {
+  if (ASN1_TIME_check(X509_REVOKED_get0_revocationDate(&revoked)) != 1 ||
+      X509_REVOKED_get_ext_by_NID(&revoked, NID_certificate_issuer, -1) >= 0) {
+    return false;
+  }
+  for (int index = 0; index < X509_REVOKED_get_ext_count(&revoked); ++index) {
+    auto* extension = X509_REVOKED_get_ext(&revoked, index);
+    if (X509_EXTENSION_get_critical(extension) != 0) {
+      return false;
+    }
+  }
+  int critical = -1;
+  const detail::OpenSslPtr<ASN1_ENUMERATED, ASN1_ENUMERATED_free> reason{
+      static_cast<ASN1_ENUMERATED*>(
+          X509_REVOKED_get_ext_d2i(&revoked, NID_crl_reason, &critical, nullptr))};
+  if (!reason) {
+    return critical == -1;
+  }
+  const auto code = ASN1_ENUMERATED_get(reason.get());
+  return code >= CRL_REASON_UNSPECIFIED && code <= CRL_REASON_AA_COMPROMISE &&
+         code != CRL_REASON_CERTIFICATE_HOLD && code != CRL_REASON_REMOVE_FROM_CRL &&
+         code != CRL_REASON_CERTIFICATE_HOLD + 1;
+}
+
+bool add_crl(std::vector<Root>& roots, DenyPolicy& policy, BIO& bio) {
+  const detail::CrlPtr crl{PEM_read_bio_X509_CRL(&bio, nullptr, nullptr, nullptr)};
+  if (!crl || !full_crl(*crl)) {
+    return false;
+  }
+  int critical = -1;
+  const detail::OpenSslPtr<AUTHORITY_KEYID, AUTHORITY_KEYID_free> authority{
+      static_cast<AUTHORITY_KEYID*>(
+          X509_CRL_get_ext_d2i(crl.get(), NID_authority_key_identifier, &critical, nullptr))};
+  if (!authority && critical != -1) {
+    return false;
+  }
+  auto issuer = std::ranges::find_if(roots, [&](const Root& root) {
+    return authorizes_crl(*root.certificate, *crl, authority.get());
+  });
+  if (issuer == roots.end() || issuer->has_crl) {
+    return false;
+  }
+  const auto* entries = X509_CRL_get_REVOKED(crl.get());
+  for (int index = 0; index < sk_X509_REVOKED_num(entries); ++index) {
+    const auto* entry = sk_X509_REVOKED_value(entries, index);
+    auto serial = serial_hex(X509_REVOKED_get0_serialNumber(entry));
+    if (serial.empty() || !permanent_revocation(*entry)) {
+      return false;
+    }
+    policy.revoked_certificates.insert(
+        {.issuer_spki_sha256 = issuer->id, .serial = std::move(serial)});
+  }
+  for (auto& root : roots) {
+    // A CRL still has to be authorized by the certificate's subject and key.
+    if (root.id == issuer->id && authorizes_crl(*root.certificate, *crl, authority.get())) {
+      root.has_crl = true;
+    }
+  }
+  return true;
 }
 
 bool is_canonical_der(CMS_ContentInfo& cms, std::span<const std::byte> der) {
@@ -199,27 +391,12 @@ detail::CmsPtr read_cms(std::span<const std::byte> der) {
   return cms;
 }
 
-std::optional<SignatureRejection> check_chain(CMS_ContentInfo& cms, X509& signer,
-                                              X509_STORE& store) {
-  const detail::CertificateStackPtr untrusted{CMS_get1_certs(&cms)};
+bool directly_issued(X509& signer, const Root& root) {
   const detail::StoreContextPtr context{X509_STORE_CTX_new()};
-  if (!context || X509_STORE_CTX_init(context.get(), &store, &signer, untrusted.get()) != 1) {
-    return SignatureRejection{
-        .reason = SignatureFailure::untrusted,
-        .message = with_openssl_errors("cannot initialize trust verification")};
-  }
-  if (X509_verify_cert(context.get()) == 1) {
-    return std::nullopt;
-  }
-  const auto error = X509_STORE_CTX_get_error(context.get());
-  auto reason = SignatureFailure::untrusted;
-  if (error == X509_V_ERR_CERT_REVOKED) {
-    reason = SignatureFailure::revoked;
-  } else if (error == X509_V_ERR_UNABLE_TO_GET_CRL) {
-    reason = SignatureFailure::revocation_unknown;
-  }
-  return SignatureRejection{.reason = reason,
-                            .message = with_openssl_errors(X509_verify_cert_error_string(error))};
+  return context && X509_check_issued(root.certificate.get(), &signer) == X509_V_OK &&
+         X509_STORE_CTX_init(context.get(), root.store.get(), &signer, nullptr) == 1 &&
+         X509_verify_cert(context.get()) == 1 &&
+         sk_X509_num(X509_STORE_CTX_get0_chain(context.get())) == 2;
 }
 
 std::optional<std::string> read_common_name(const X509_NAME& name) {
@@ -288,33 +465,49 @@ VerifyResult read_signer_info(X509& signer) {
 }  // namespace
 
 struct SignatureVerifier::Impl {
-  detail::StorePtr trust;
-  std::size_t root_count;
-  std::size_t crl_count;
+  std::vector<Root> roots;
+  DenyPolicy policy;
+  std::size_t crl_count = 0;
 };
 
 SignatureVerifier::SignatureVerifier(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 SignatureVerifier::~SignatureVerifier() = default;
 
 Expected<std::unique_ptr<SignatureVerifier>> SignatureVerifier::create(
-    const fs::path& trust_root_dir, const fs::path& revocation_list_file) {
+    const TrustPolicyPaths& paths, PolicyOpen mode) {
   const ErrorQueue errors;
-  detail::StorePtr store{X509_STORE_new()};
-  constexpr unsigned long kFlags =
-      X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL | X509_V_FLAG_NO_CHECK_TIME;
-  if (!store || X509_STORE_set_flags(store.get(), kFlags) != 1) {
-    return path_error(Errc::io_failed, trust_root_dir, "cannot initialize trust store");
+  auto impl = std::make_unique<Impl>();
+  auto policy = detail::commit_policy(paths.policy, mode, [&](DenyPolicy& deny) -> Expected<Done> {
+    auto roots = load_roots(paths.roots);
+    if (!roots) {
+      return Unexpected<Error>{roots.error()};
+    }
+    const auto retired = merge_retirements(paths.retired_roots, deny);
+    if (!retired) {
+      return retired;
+    }
+    auto& candidates = roots.value();
+    const auto retired_root = [&](const Root& root) {
+      return deny.retired_root_spki_sha256.contains(root.id);
+    };
+    const auto crls = load_pem(
+        paths.crls, kCrl, [&](BIO& bio) { return add_crl(candidates, deny, bio); },
+        std::ranges::all_of(candidates, retired_root));
+    if (!crls) {
+      return Unexpected<Error>{crls.error()};
+    }
+    std::erase_if(candidates, retired_root);
+    if (!std::ranges::all_of(candidates, &Root::has_crl)) {
+      return path_error(Errc::config_invalid, paths.crls, "missing complete CRL for eligible root");
+    }
+    impl->roots = std::move(candidates);
+    impl->crl_count = crls.value();
+    return Done{};
+  });
+  if (!policy) {
+    return Unexpected<Error>{policy.error()};
   }
-  const auto roots = load_roots(*store, trust_root_dir);
-  if (!roots) {
-    return Unexpected<Error>{roots.error()};
-  }
-  const auto crls = load_pem(*store, revocation_list_file, kCrl, add_crl);
-  if (!crls) {
-    return Unexpected<Error>{crls.error()};
-  }
-  auto impl = std::make_unique<Impl>(
-      Impl{.trust = std::move(store), .root_count = roots.value(), .crl_count = crls.value()});
+  impl->policy = std::move(policy.value());
   return std::unique_ptr<SignatureVerifier>(new SignatureVerifier(std::move(impl)));
 }
 
@@ -328,8 +521,7 @@ VerifyResult SignatureVerifier::verify(std::span<const std::byte> content,
   const auto input = memory_bio(content.data(), content.size());
   // Check the signature before applying our own certificate chain policy.
   constexpr unsigned int kFlags = CMS_BINARY | CMS_NO_SIGNER_CERT_VERIFY;
-  if (!input ||
-      CMS_verify(cms.get(), nullptr, impl_->trust.get(), input.get(), nullptr, kFlags) != 1) {
+  if (!input || CMS_verify(cms.get(), nullptr, nullptr, input.get(), nullptr, kFlags) != 1) {
     return reject(SignatureFailure::bad_signature, "detached signature verification failed");
   }
   const detail::SignerStackPtr signers{CMS_get0_signers(cms.get())};
@@ -337,14 +529,49 @@ VerifyResult SignatureVerifier::verify(std::span<const std::byte> content,
   if (signer == nullptr) {
     return reject(SignatureFailure::bad_certificate, "missing signer certificate");
   }
-  auto failure = check_chain(*cms, *signer, *impl_->trust);
-  if (failure) {
-    return Unexpected<SignatureRejection>{std::move(*failure)};
+  const auto serial = serial_hex(X509_get0_serialNumber(signer));
+  if (serial.empty() || (X509_get_extension_flags(signer) & (EXFLAG_CA | EXFLAG_INVALID)) != 0) {
+    return reject(SignatureFailure::bad_certificate, "expected a leaf with a positive serial");
+  }
+  const auto issuer = std::ranges::find_if(
+      impl_->roots, [&](const Root& root) { return directly_issued(*signer, root); });
+  if (issuer == impl_->roots.end()) {
+    return reject(SignatureFailure::untrusted, "expected direct issuance by an eligible root");
+  }
+  if (impl_->policy.revoked_certificates.contains(
+          {.issuer_spki_sha256 = issuer->id, .serial = serial})) {
+    return reject(SignatureFailure::revoked, "signer revoked by persisted policy");
   }
   return read_signer_info(*signer);
 }
 
-std::size_t SignatureVerifier::root_count() const noexcept { return impl_->root_count; }
+VerifyResult SignatureVerifier::verify_installed(const fs::path& version_dir,
+                                                 ChannelKind kind) const {
+  const ErrorQueue errors;
+  if (kind != ChannelKind::application && kind != ChannelKind::model) {
+    return reject(SignatureFailure::wrong_role, "expected an application or model release");
+  }
+  const auto content = read_file(version_dir / "manifest.json");
+  if (!content) {
+    return reject(SignatureFailure::malformed, content.error().message);
+  }
+  const auto signature = read_file(version_dir / "manifest.json.sig");
+  if (!signature) {
+    return reject(SignatureFailure::malformed, signature.error().message);
+  }
+  auto result = verify(std::as_bytes(std::span(content.value())),
+                       std::as_bytes(std::span(signature.value())));
+  const std::string_view role =
+      kind == ChannelKind::application ? "phm-release-app" : "phm-release-model";
+  if (result && result.value().channel != role) {
+    return reject(SignatureFailure::wrong_role, "signer role does not match retained release kind");
+  }
+  return result;
+}
+
+const DenyPolicy& SignatureVerifier::deny_policy() const noexcept { return impl_->policy; }
+
+std::size_t SignatureVerifier::root_count() const noexcept { return impl_->roots.size(); }
 std::size_t SignatureVerifier::crl_count() const noexcept { return impl_->crl_count; }
 
 }  // namespace phm::runtime::verify
