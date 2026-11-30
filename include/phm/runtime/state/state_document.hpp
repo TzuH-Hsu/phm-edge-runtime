@@ -30,6 +30,85 @@ enum class ChannelState : std::uint8_t { downloading, verifying, switching, tria
 // Numbers use the JSON parser's integer range and floating-point precision.
 using UnknownMembers = std::map<std::string, std::string, std::less<>>;
 
+// Boot-chain data is interpreted by the image handler for this specific attempt.
+struct ImageActivationEvidence {
+  UnknownMembers members;
+
+  friend bool operator==(const ImageActivationEvidence&, const ImageActivationEvidence&) = default;
+};
+
+struct ImageTrialBoot {
+  std::string os_boot_id;
+  std::uint64_t first_revision = 0;
+  std::uint64_t last_revision = 0;  // Inclusive, including a single-revision range.
+  UnknownMembers unknown;
+
+  friend bool operator==(const ImageTrialBoot&, const ImageTrialBoot&) = default;
+};
+
+struct ImageSwitchingSend {
+  std::uint64_t revision = 0;
+  std::string os_boot_id;
+  WallTime at;
+  UnknownMembers unknown;
+
+  friend bool operator==(const ImageSwitchingSend&, const ImageSwitchingSend&) = default;
+};
+
+struct ImageTrialAck {
+  std::uint64_t revision = 0;
+  std::string os_boot_id;
+  WallTime at;
+  bool clock_synced_at_ack = false;
+  UnknownMembers unknown;
+
+  friend bool operator==(const ImageTrialAck&, const ImageTrialAck&) = default;
+};
+
+struct ImageSyncedObservation {
+  std::string os_boot_id;
+  WallTime at;
+  UnknownMembers unknown;
+
+  friend bool operator==(const ImageSyncedObservation&, const ImageSyncedObservation&) = default;
+};
+
+struct ImageAttempt {
+  std::string channel;
+  std::string artifact_id;
+  Version version;
+  std::uint64_t switching_revision = 0;
+  std::string source_os_boot_id;
+  std::optional<std::string> original_slot;
+  std::optional<std::string> target_slot;
+  std::optional<ImageActivationEvidence> activation_evidence;
+  // Ordered verified boots of the target slot. The first range identifies trial entry.
+  std::vector<ImageTrialBoot> trial_boots;
+  std::optional<ImageSwitchingSend> first_switching_send;
+  std::optional<ImageTrialAck> first_new_slot_heartbeat_ack;
+  std::optional<ImageSyncedObservation> first_synced_observation;
+  bool timed_out_mark_pending = false;
+  UnknownMembers unknown;
+
+  friend bool operator==(const ImageAttempt&, const ImageAttempt&) = default;
+};
+
+struct ImageRollbackIntent {
+  std::string channel;
+  std::string artifact_id;
+  Version version;
+  std::string booted_slot;
+  std::string safe_slot;
+  Version safe_version;
+  std::optional<std::string> safe_artifact_id;
+  std::string initiating_os_boot_id;
+  ResultCode code = ResultCode::rolled_back;
+  std::optional<std::string> detail;
+  UnknownMembers unknown;
+
+  friend bool operator==(const ImageRollbackIntent&, const ImageRollbackIntent&) = default;
+};
+
 struct ChannelRecord {
   ChannelKind kind = ChannelKind::model;
   ChannelState state = ChannelState::confirmed;
@@ -48,6 +127,7 @@ struct ChannelRecord {
   std::optional<std::string> awaiting_boot_slot;  // Target slot name
   std::optional<std::string> awaiting_boot_id;    // Boot ID when the marker was written
   std::optional<WallTime> awaiting_marked_at;
+  // Legacy timing scalars remain readable and do not establish attempt identity.
   std::optional<std::uint64_t> switching_revision;
   std::optional<WallTime> switching_reported_at;
   std::optional<std::uint64_t> new_slot_revision;
@@ -55,6 +135,9 @@ struct ChannelRecord {
   bool new_slot_ack_awaiting_sync = false;
   bool timed_out_mark_pending = false;
   UnknownMembers unknown;
+
+  std::optional<ImageAttempt> image_attempt;
+  std::optional<ImageRollbackIntent> image_rollback_intent;
 
   friend bool operator==(const ChannelRecord&, const ChannelRecord&) = default;
 };
