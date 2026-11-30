@@ -307,11 +307,7 @@ TEST_F(ManifestChecksTest, ModelPathsMustAlreadyBeNormalFormAndCannotShadowMetad
   EXPECT_EQ(check(model_checker, manifest, model(files)).code, ResultCode::rejected_manifest);
 }
 
-struct ClosePayload {
-  void operator()(FILE* file) const { static_cast<void>(std::fclose(file)); }
-};
-
-using PayloadFile = std::unique_ptr<FILE, ClosePayload>;
+using PayloadFile = std::unique_ptr<FILE, int (*)(FILE*)>;
 
 TEST_F(ManifestChecksTest, VerifiesTheBorrowedCandidateBeforePublication) {
   const auto bytes = fixture("model-valid.json").dump();
@@ -319,11 +315,15 @@ TEST_F(ManifestChecksTest, VerifiesTheBorrowedCandidateBeforePublication) {
       model_checker.check_before_download(std::as_bytes(std::span(bytes)), {}, model(files));
   ASSERT_TRUE(accepted);
   ASSERT_EQ(accepted.value().outcome.status, CheckStatus::passed);
-  const auto& entry = accepted.value().manifest->files.front();
+  const auto& manifest = accepted.value().manifest;
+  if (!manifest) {
+    FAIL() << "a passed check must return the parsed manifest";
+  }
+  const auto& entry = manifest->files.front();
   ASSERT_FALSE(entry.size);
 
   stage("model.bin.part", "abcd");
-  const PayloadFile candidate{std::fopen((files / "model.bin.part").c_str(), "rb")};
+  const PayloadFile candidate{std::fopen((files / "model.bin.part").c_str(), "rb"), &std::fclose};
   ASSERT_TRUE(candidate);
   const int fd = ::fileno(candidate.get());
   ASSERT_EQ(::lseek(fd, 2, SEEK_SET), 2);
@@ -337,7 +337,7 @@ TEST_F(ManifestChecksTest, VerifiesTheBorrowedCandidateBeforePublication) {
   EXPECT_FALSE(std::filesystem::exists(files / entry.path));
   EXPECT_TRUE(std::filesystem::exists(files / "model.bin.part"));
 
-  const PayloadFile replacement{std::fopen((files / "model.bin.part").c_str(), "rb")};
+  const PayloadFile replacement{std::fopen((files / "model.bin.part").c_str(), "rb"), &std::fclose};
   ASSERT_TRUE(replacement);
   const auto mismatch =
       model_checker.check_staged_file(entry, ::fileno(replacement.get()), PayloadAttempt::initial);
@@ -356,6 +356,8 @@ TEST_F(ManifestChecksTest, VerifiesTheBorrowedCandidateBeforePublication) {
   EXPECT_EQ(corrected.value(), CheckOutcome::pass());
 }
 
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_F(ManifestChecksTest, OpenAppPayloadChecksSignedSizeAndDigest) {
   auto json = fixture("application-valid.json");
   auto& listed = json.at("files").at(0);
@@ -367,10 +369,14 @@ TEST_F(ManifestChecksTest, OpenAppPayloadChecksSignedSizeAndDigest) {
       app_checker.check_before_download(std::as_bytes(std::span(bytes)), {}, application(files));
   ASSERT_TRUE(accepted);
   ASSERT_EQ(accepted.value().outcome.status, CheckStatus::passed);
-  const auto& entry = accepted.value().manifest->files.front();
+  const auto& manifest = accepted.value().manifest;
+  if (!manifest) {
+    FAIL() << "a passed check must return the parsed manifest";
+  }
+  const auto& entry = manifest->files.front();
 
   stage("bin/run.part", "");
-  const PayloadFile candidate{std::fopen((files / "bin/run.part").c_str(), "rb")};
+  const PayloadFile candidate{std::fopen((files / "bin/run.part").c_str(), "rb"), &std::fclose};
   ASSERT_TRUE(candidate);
   const auto fd = ::fileno(candidate.get());
   const auto empty = app_checker.check_staged_file(entry, fd, PayloadAttempt::initial);
@@ -388,14 +394,14 @@ TEST_F(ManifestChecksTest, OpenAppPayloadChecksSignedSizeAndDigest) {
   }
 
   stage("bin/run", "run\n");
-  const PayloadFile final_file{std::fopen((files / "bin/run").c_str(), "rb")};
+  const PayloadFile final_file{std::fopen((files / "bin/run").c_str(), "rb"), &std::fclose};
   ASSERT_TRUE(final_file);
   const auto reused = app_checker.check_staged_file(entry, ::fileno(final_file.get()),
                                                     PayloadAttempt::clean_refetch);
   ASSERT_TRUE(reused);
   EXPECT_EQ(reused.value().code, ResultCode::rejected_hash);
   EXPECT_EQ(reused.value().path, "bin/run");
-  const auto whole = app_checker.check_staged_files(*accepted.value().manifest, files, {"bin/run"});
+  const auto whole = app_checker.check_staged_files(*manifest, files, {"bin/run"});
   ASSERT_TRUE(whole);
   EXPECT_EQ(whole.value(), reused.value());
 }
@@ -405,9 +411,9 @@ TEST_F(ManifestChecksTest, OpenPayloadIoErrorsAreNotMismatches) {
       parse_manifest(fixture("application-valid.json").dump(), ChannelKind::application);
   ASSERT_TRUE(parsed);
   stage("run.part", "");
-  const PayloadFile write_only{std::fopen((files / "run.part").c_str(), "ab")};
+  const PayloadFile write_only{std::fopen((files / "run.part").c_str(), "ab"), &std::fclose};
   ASSERT_TRUE(write_only);
-  const PayloadFile directory{std::fopen(files.c_str(), "rb")};
+  const PayloadFile directory{std::fopen(files.c_str(), "rb"), &std::fclose};
   ASSERT_TRUE(directory);
   for (const int fd : {-1, ::fileno(write_only.get()), ::fileno(directory.get())}) {
     const auto result = app_checker.check_staged_file(parsed.value().files.front(), fd,
