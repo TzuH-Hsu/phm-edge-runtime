@@ -21,37 +21,13 @@
 #include <variant>
 
 #include "phm/runtime/verify/manifest_checks.hpp"
+#include "posix/file_descriptor.hpp"
 
 namespace phm::runtime::verify {
 namespace {
 
-class FileDescriptor {
- public:
-  FileDescriptor() = default;
-  explicit FileDescriptor(int fd) : fd_{fd} {}
-  FileDescriptor(const FileDescriptor&) = delete;
-  FileDescriptor& operator=(const FileDescriptor&) = delete;
-  FileDescriptor(FileDescriptor&& other) noexcept : fd_{std::exchange(other.fd_, -1)} {}
-  FileDescriptor& operator=(FileDescriptor&& other) noexcept {
-    if (this != &other) {
-      close();
-      fd_ = std::exchange(other.fd_, -1);
-    }
-    return *this;
-  }
-  ~FileDescriptor() { close(); }
-
-  [[nodiscard]] int get() const { return fd_; }
-
- private:
-  void close() const {
-    if (fd_ != -1) {
-      static_cast<void>(::close(fd_));
-    }
-  }
-
-  int fd_ = -1;
-};
+using posix::FileDescriptor;
+using posix::retry_interrupted;
 
 struct PathCheck {
   bool symlink = false;
@@ -59,15 +35,6 @@ struct PathCheck {
 };
 
 enum class EntryType : std::uint8_t { directory, payload, probe };
-
-template <typename Call>
-auto retry_interrupted(Call call) {
-  auto result = call();
-  while (result == -1 && errno == EINTR) {
-    result = call();
-  }
-  return result;
-}
 
 Unexpected<Error> path_error(std::string_view action, int error) {
   return make_error(error == ENOENT ? Errc::not_found : Errc::io_failed,

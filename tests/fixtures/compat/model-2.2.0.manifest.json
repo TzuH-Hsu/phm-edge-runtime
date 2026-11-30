@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "channel": "model",
+  "min_upgrade_from": null,
+  "model": {
+    "version": "2.2.0",
+    "path": "model.bin",
+    "sha256": "88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589"
+  },
+  "runtime_contract": 3,
+  "input": {
+    "feature_contract": {"feature_set_version": 4}
+  }
+}

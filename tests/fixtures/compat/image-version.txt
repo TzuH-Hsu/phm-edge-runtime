@@ -1,0 +1,2 @@
+NAME="Example OS"
+IMAGE_VERSION=4.0.0
