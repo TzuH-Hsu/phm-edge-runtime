@@ -10,6 +10,7 @@ How to build and test the `phm-edge-runtime` library, and how the source tree is
 | CMake | 4.3.1 in CI; 3.28 or later locally | Configure and build |
 | SQLite 3 | The system's development package (`libsqlite3-dev` on Ubuntu; part of the macOS SDK) | The disk queue's storage, found with `find_package(SQLite3)` |
 | OpenSSL | 3.0 or later, with the OpenSSL 3 CLI for test fixtures | Detached CMS signature verification, found with `find_package(OpenSSL)` |
+| libcurl | System development package with HTTPS support | Update downloads, found with `find_package(CURL)` |
 | Ninja | 1.13.2 in CI | Build |
 | clang-format, clang-tidy | LLVM 22, pinned by `LLVM_VERSION` in the Makefile; it prefers `clang-format-22` and `clang-tidy-22` when present, and `make lint-cpp` fails in CI (warns locally) on another release | Formatting and static analysis (`make lint-cpp`) |
 | markdownlint-cli2, yamllint, lychee, actionlint, gitleaks, syft, node, python3 | See [`CONTRIBUTING.md`](../CONTRIBUTING.md) | The rest of `make lint` |
@@ -54,7 +55,7 @@ cmake/                 compiler warnings, sanitizers, test dependencies
 - `cmake --install build/dev --prefix <dir>` installs the public headers and the exported target; a consumer calls `find_package(phm_edge_runtime CONFIG REQUIRED)` and links `phm_edge_runtime::phm_edge_runtime`. The project's warning flags are not part of the installed target.
 - Namespace `phm::runtime`; a component may use a nested namespace.
 - CMake options and cache variables of this project start with `PHM_RUNTIME_`.
-- The library is a static library. It links SQLite 3 and OpenSSL privately and the platform thread library publicly. The installed package configuration resolves all three dependencies.
+- The library is a static library. It links SQLite 3, OpenSSL and libcurl privately and the platform thread library publicly. The installed package configuration resolves these dependencies.
 - Components: the disk-backed queue, `phm::runtime::queue::DiskQueue` ([`disk-queue.md`](disk-queue.md)).
 - Every SQL statement in `src/` names its columns; `scripts/check-sql.py`, run by `make check`, fails otherwise.
 - Every source file starts with `SPDX-License-Identifier: Apache-2.0`.
