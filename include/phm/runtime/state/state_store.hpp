@@ -93,6 +93,13 @@ class StateStore {
   // before writing; it cannot commit a wrapped phase revision.
   [[nodiscard]] Expected<StateDocument> update(const Change& change);
 
+  // Pass an empty candidate for a new change. If rename succeeds but directory
+  // sync fails, the exact visible document is returned in visible_candidate.
+  // Pass it back to retry the sync under the lock without invoking change. The
+  // candidate is cleared when durable, or with busy if superseded.
+  [[nodiscard]] Expected<StateDocument> update(const Change& change,
+                                               std::optional<StateDocument>& visible_candidate);
+
  private:
   struct Impl;
   explicit StateStore(std::unique_ptr<Impl> impl);
