@@ -23,7 +23,10 @@ add_library(phm_edge_runtime STATIC
   update/command_source.cpp
   update/service_notifier.cpp
   update/source_json.cpp
+  verify/manifest.cpp
+  verify/manifest_checks.cpp
   verify/signature_verifier.cpp
+  verify/staged_files.cpp
   version.cpp
   queue/disk_queue.cpp
   queue/schema.cpp

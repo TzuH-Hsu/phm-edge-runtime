@@ -80,6 +80,8 @@ before retrying installation.
 
 ## Signature verification
 
+See the [manifest reference](manifests.md) for the signed fields and checks.
+
 `verify::SignatureVerifier` checks detached DER CMS signatures over the original
 manifest bytes. It loads root certificates from regular `.pem` files and the
 configured file of concatenated PEM revocation lists. Each issuing CA needs a

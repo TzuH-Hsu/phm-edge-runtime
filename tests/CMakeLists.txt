@@ -76,3 +76,13 @@ target_compile_definitions(signature_verifier_test PRIVATE PHM_TEST_SIGNATURE_DI
 phm_runtime_set_warnings(signature_verifier_test)
 gtest_discover_tests(signature_verifier_test DISCOVERY_MODE PRE_TEST
   PROPERTIES FIXTURES_REQUIRED signature_data)
+
+foreach(test_name manifest_parse_test manifest_checks_test)
+  phm_runtime_add_unit_test(${test_name}
+    SOURCES unit/${test_name}.cpp
+    LIBS phm_edge_runtime::phm_edge_runtime nlohmann_json::nlohmann_json
+  )
+  target_include_directories(${test_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_definitions(${test_name} PRIVATE
+    PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+endforeach()
