@@ -78,16 +78,65 @@ any saved boot marker field delegates resolution to the image handler. With
 all marker fields absent or null, the handler re-verifies the staged bundle
 before retrying installation.
 
+The [image trial fixture](../tests/fixtures/state/state_image_trial.json) shows
+two additive image-only records. Missing or null records remain absent.
+
+- `image_attempt` identifies the target by channel, artifact ID, version,
+  switching revision and source kernel boot UUID. It retains the original
+  and target slots and an optional JSON object for evidence supplied by the
+  boot chain. Its ordered trial boot ranges use inclusive committed revisions.
+  The first range starts at the trial-entry revision. Each later range records
+  a verified boot of the same target slot. Record new phase revisions using
+  the current revision plus one inside the locked `StateStore::update` callback
+  that commits the corresponding phase.
+- The attempt holds the accepted switching send and trial ACK, the ACK's
+  clock-sync state, the first matching synced observation when needed, and
+  the pending timeout mark. A legacy timing scalar does not establish an
+  attempt or authorize rollback.
+- `image_rollback_intent` retains the outgoing image identity and slot, the
+  destination safe image identity and slot, the initiating kernel boot UUID,
+  and the result reason. It is independent of the forward boot marker. The
+  image handler supplies and verifies the boot evidence and resolves the
+  intent before normal image recovery proceeds.
+
 ## Signature verification
 
 See the [manifest reference](manifests.md) for the signed fields and checks.
 
-`verify::SignatureVerifier` checks detached DER CMS signatures over the original
-manifest bytes. It loads root certificates from regular `.pem` files and the
-configured file of concatenated PEM revocation lists. Each issuing CA needs a
-CRL, even when it has no revoked certificates. Verification ignores certificate
-and CRL validity periods. The verifier returns the certificate's raw Subject CN
-for the manifest checker to compare with the signed release layer.
+`verify::SignatureVerifier` checks a detached, single-signer DER CMS signature
+over the original manifest bytes. The signer must be a leaf issued directly by
+an eligible release root. The authenticated image supplies self-signed CA
+certificates, concatenated full PEM CRLs and a separate list of retired
+SPKI SHA-256 identifiers. Every eligible issuer supplies a signed CRL, including
+an empty one when there are no revocations. Directory verification ignores
+certificate and CRL validity windows.
+
+Pass those image inputs and a protected persistent policy location to
+`SignatureVerifier::create`. The policy records permanent revocations keyed
+by issuer SPKI SHA-256 and certificate serial, and retired root keys. Use the
+same path from every slot. The policy directory must be owned by the policy
+writer and protected from group and other writes. The policy and its sibling
+`<policy>.lock` file are private to that writer. Writers acquire an exclusive
+`flock` on the sidecar for the full transaction and leave its inode in place
+when replacing the policy. A successful update syncs the temporary file,
+renames it over the policy and syncs the parent directory. A restart reads only
+the official policy path.
+
+Select `PolicyOpen::provision` explicitly for initial provisioning with
+approved cumulative inputs. Normal boot uses `PolicyOpen::deployed` and
+requires a valid existing policy. If policy preparation fails, report an
+operational error, block activation and application startup, and keep recovery
+polling and reporting available. Recovery of lost or damaged policy requires
+an approved cumulative baseline.
+
+After slot and link recovery, reuse one verifier for the boot and activation
+decisions. `verify` returns the raw signer Subject CN for the manifest
+checker to compare with the release kind. `verify_installed` reads the
+original `manifest.json` and `manifest.json.sig` from a retained version
+directory and matches its signed channel and signer role to the layer. Check
+current and retained versions before selecting a trusted, compatible
+combination. Report `rejected_signature` and disable an installed layer when
+none of its versions pass the trust gate.
 
 The signature tests generate their own trust roots, signers, CRLs and detached
 signatures using the OpenSSL 3 CLI. To select a specific executable, configure

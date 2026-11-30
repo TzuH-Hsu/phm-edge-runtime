@@ -68,7 +68,12 @@ TEST(SourceJson, DecodesFullAnswerAndIgnoresUnknownMembers) {
       .frozen = {{.channel = "app",
                   .artifact_id = "art-0031",
                   .version = {.major = 1, .minor = 3, .patch = 0}}},
-      .timed_out_images = {{.major = 4, .minor = 0, .patch = 0}},
+      .timed_out_images = {{.channel = "base",
+                            .artifact_id = "art-0049",
+                            .version = {.major = 4, .minor = 0, .patch = 0}},
+                           {.channel = "base",
+                            .artifact_id = "art-0048",
+                            .version = {.major = 4, .minor = 0, .patch = 0}}},
       .acknowledged_result_id = 7};
   EXPECT_EQ(decoded.value(), expected);
 }
@@ -103,6 +108,50 @@ TEST(SourceJson, LeavesTargetLocationCombinationsToTheCaller) {
       (std::vector<ChannelTarget>{
           {"example", "xyz", "example", {1, 2, 3}, std::nullopt, std::nullopt, std::nullopt}}));
   EXPECT_EQ(decoded.value().frozen, (std::vector<FrozenVersion>{{"example", "uvw", {0, 1, 2}}}));
+}
+
+TEST(SourceJson, TimedOutImagesRequireCompleteIdentity) {
+  const auto empty = decode_target_answer(R"({"targets":[],"timed_out_images":[]})");
+  ASSERT_TRUE(empty);
+  EXPECT_TRUE(empty.value().timed_out_images.empty());
+
+  constexpr std::array kInvalid{
+      R"("4.0.0")",
+      R"(null)",
+      R"({})",
+      R"({"channel":"","artifact_id":"id","version":"4.0.0"})",
+      R"({"channel":"os","artifact_id":"","version":"4.0.0"})",
+      R"({"channel":"os","artifact_id":null,"version":"4.0.0"})",
+      R"({"channel":1,"artifact_id":"id","version":"4.0.0"})",
+      R"({"channel":"os","artifact_id":"id","version":4})",
+      R"({"channel":"os","artifact_id":"id","version":"4.0"})",
+  };
+  for (const auto* entry : kInvalid) {
+    SCOPED_TRACE(entry);
+    const auto decoded =
+        decode_target_answer(std::string{R"({"targets":[],"timed_out_images":[)"} + entry + "]}");
+    ASSERT_FALSE(decoded);
+    EXPECT_EQ(decoded.error().code, Errc::parse_failed);
+  }
+}
+
+TEST(SourceJson, RecognizesTheDedicatedIdentityDenial) {
+  const auto denied = decode_target_answer(R"({"error":"edge_not_active"})");
+  ASSERT_FALSE(denied);
+  EXPECT_EQ(denied.error().code, Errc::edge_not_active);
+  EXPECT_EQ(to_string(denied.error().code), "edge_not_active");
+  EXPECT_TRUE(decode_target_answer(R"({"targets":[],"error":"edge_not_active"})"));
+}
+
+TEST(SourceJson, RejectsOtherSourceErrorObjects) {
+  for (const auto* input :
+       {R"({"error":"forbidden"})", R"({"error":null})", R"({"error":{"code":"edge_not_active"}})",
+        R"({"error":"edge_not_active","extra":true})"}) {
+    SCOPED_TRACE(input);
+    const auto decoded = decode_target_answer(input);
+    ASSERT_FALSE(decoded);
+    EXPECT_EQ(decoded.error().code, Errc::parse_failed);
+  }
 }
 
 TEST(SourceJson, RejectsInvalidAnswerFixtures) {

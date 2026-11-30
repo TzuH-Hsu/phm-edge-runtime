@@ -21,6 +21,7 @@ enum class Errc : std::uint8_t {
   external_command_failed,  // a child process did not start, timed out or exited non-zero
   network_failed,           // a transfer failed
   busy,                     // the resource is held by another process
+  edge_not_active,          // the update source denied the device identity
 };
 
 // "invalid_argument", "config_missing", ... (the enumerator names).

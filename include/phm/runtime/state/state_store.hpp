@@ -88,6 +88,9 @@ class StateStore {
   // change, and writes the result durably with revision + 1. A change that
   // returns its input unchanged writes nothing. Successful calls ensure the
   // committed state is durable and return the document now on disk.
+  // Stamp any new image switch or trial-entry revision in the callback using
+  // its input revision + 1. A changed document at the maximum revision fails
+  // before writing; it cannot commit a wrapped phase revision.
   [[nodiscard]] Expected<StateDocument> update(const Change& change);
 
  private:

@@ -37,6 +37,21 @@ policy = any
 unique_subject = no
 copy_extensions = none
 x509_extensions = signer_ext
+[crl_scope]
+issuingDistributionPoint = critical,@scope
+[scope]
+onlysomereasons = keyCompromise
+[crl_indirect]
+issuingDistributionPoint = critical,@indirect
+[indirect]
+indirectCRL = TRUE
+[crl_delta]
+2.5.29.27 = critical, DER:02:01:01
+[intermediate_ext]
+basicConstraints = critical, CA:TRUE
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
 [any]
 commonName = supplied
 [signer_ext]
@@ -49,7 +64,7 @@ CNF
 
 root() {  # $1 = name
   key "$1"
-  "$OPENSSL" req -x509 -new -key "$1.key" -subj "/CN=Example Test Root $1" -days 3650 -sha256 \
+  "$OPENSSL" req -x509 -new -key "$1.key" -subj "/CN=Example Test Root ${2:-$1}" -days 3650 -sha256 \
     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
     -out "$1.pem"
   ca_conf "$1"
@@ -65,6 +80,8 @@ signer() {  # $1 = name, $2 = CA, $3 = Subject CN, $4 = notBefore, $5 = notAfter
 root root-a
 root root-b
 root root-x
+root root-wrong-key root-a
+root intermediate
 signer signer-a       root-a phm-release-model 20260101000000Z 20360101000000Z
 signer signer-b       root-b phm-release-model 20260101000000Z 20360101000000Z
 signer signer-app     root-a phm-release-app 20260101000000Z 20360101000000Z
@@ -73,15 +90,43 @@ signer signer-revoked root-a phm-release-model 20260101000000Z 20360101000000Z
 signer signer-expired root-a phm-release-model 20200101000000Z 20210101000000Z
 signer signer-future  root-a phm-release-model 20400101000000Z 20500101000000Z
 
-"$OPENSSL" ca -config root-a.ca/ca.cnf -revoke signer-revoked.pem
-"$OPENSSL" ca -config root-a.ca/ca.cnf -gencrl -crl_lastupdate 20250101000000Z -crl_nextupdate 20250102000000Z -out root-a.crl.pem
-"$OPENSSL" ca -config root-b.ca/ca.cnf -gencrl -crl_lastupdate 20250101000000Z -crl_nextupdate 20250102000000Z -out root-b.crl.pem
+"$OPENSSL" x509 -in signer-revoked.pem -noout -serial | cut -d= -f2 > root-b.ca/serial
+signer signer-collision root-b phm-release-model 20260101000000Z 20360101000000Z
+"$OPENSSL" req -new -key intermediate.key -subj "/CN=Example Test Intermediate" \
+  -out intermediate.csr
+"$OPENSSL" ca -batch -notext -config root-a.ca/ca.cnf -extensions intermediate_ext \
+  -startdate 20260101000000Z -enddate 20360101000000Z -in intermediate.csr -out intermediate.pem
+signer signer-intermediate intermediate phm-release-model 20260101000000Z 20360101000000Z
 
-mkdir -p trust-one trust-two trust-empty trust-leaf
+crl() {
+  local issuer=$1 output=$2
+  shift 2
+  "$OPENSSL" ca -config "$issuer.ca/ca.cnf" -gencrl \
+    -crl_lastupdate 20250101000000Z -crl_nextupdate 20250102000000Z -out "$output" "$@"
+}
+crl root-a root-a-before.crl.pem
+crl root-wrong-key wrong-key.crl.pem
+"$OPENSSL" ca -config root-a.ca/ca.cnf -revoke signer-revoked.pem
+crl root-a root-a.crl.pem
+crl root-b root-b.crl.pem
+crl root-a scoped.crl.pem -crlexts crl_scope
+crl root-a indirect.crl.pem -crlexts crl_indirect
+crl root-a delta.crl.pem -crlexts crl_delta
+"$OPENSSL" ca -config root-a.ca/ca.cnf -revoke signer-expired.pem -crl_reason certificateHold
+crl root-a hold.crl.pem
+
+mkdir -p trust-one trust-two trust-b trust-empty trust-leaf
 cp signer-a.pem trust-leaf/
 cp root-a.pem trust-one/
+cp root-b.pem trust-b/
 cp root-a.pem root-b.pem trust-two/
+cat root-a.pem root-b.pem > roots.pem
 cat root-a.crl.pem root-b.crl.pem > revocation-list.pem
+cat root-a-before.crl.pem root-b.crl.pem > crls-before-revocation.pem
+: > retired-none.txt
+: > empty.crl.pem
+"$OPENSSL" x509 -in root-a.pem -pubkey -noout | "$OPENSSL" pkey -pubin -outform DER |
+  "$OPENSSL" dgst -sha256 -r | cut -d' ' -f1 > retired-a.txt
 
 cat > manifest.json <<'JSON'
 {
@@ -102,16 +147,21 @@ cat > manifest.json <<'JSON'
 }
 JSON
 sed 's/"2\.2\.0"/"2.2.1"/' manifest.json > manifest-tampered.json
+printf '%s\n' '{"channel":"app","version":"2.2.0"}' > manifest-app.json
 
-sign() {  # $1 = signer name, $2 = output file
-  "$OPENSSL" cms -sign -binary -md sha256 -in manifest.json -signer "$1.pem" -inkey "$1.key" \
+sign() {  # $1 = signer name, $2 = output file, $3 = optional manifest file
+  "$OPENSSL" cms -sign -binary -md sha256 -in "${3:-manifest.json}" -signer "$1.pem" -inkey "$1.key" \
     -outform DER -out "$2"
 }
 sign signer-a       sig-root-a.der
 sign signer-b       sig-root-b.der
 sign signer-app     sig-app.der
+sign signer-app     sig-app-manifest.der manifest-app.json
 sign signer-x       sig-unrelated.der
 sign signer-revoked sig-revoked.der
+sign signer-collision sig-serial-collision.der
+"$OPENSSL" cms -sign -binary -md sha256 -in manifest.json -signer signer-intermediate.pem \
+  -inkey signer-intermediate.key -certfile intermediate.pem -outform DER -out sig-intermediate.der
 sign signer-expired sig-expired.der
 sign signer-future  sig-not-yet-valid.der
 "$OPENSSL" cms -sign -binary -md sha256 -nodetach -in manifest.json -signer signer-a.pem \

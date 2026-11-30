@@ -27,6 +27,7 @@ add_library(phm_edge_runtime STATIC
   update/source_json.cpp
   verify/manifest.cpp
   verify/manifest_checks.cpp
+  verify/policy_file.cpp
   verify/signature_verifier.cpp
   verify/staged_files.cpp
   version.cpp

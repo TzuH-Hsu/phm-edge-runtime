@@ -64,6 +64,11 @@ checks the version floor, the blocklist entry for the target identity
 (channel, artifact ID and version), and the minimum upgrade version, in that
 order. A first installation satisfies a valid minimum upgrade requirement.
 
+Build the check context from the source target and the persisted channel record.
+Set `current` and `floor` from the channel record and bind the blocklist lookup to
+the target's configured channel and artifact ID. The checker reads no transport
+settings or timeout marks. The image handler owns trial and rollback decisions.
+
 Application paths are normalized by dropping empty components and `.`
 components. Model paths must already be in normal form. Paths must be nonempty
 relative paths without NUL bytes or `..` components. They must be distinct
@@ -107,7 +112,11 @@ apart from `current`. The signed layer and version must agree with the
 configured kind and link. A missing version directory or manifest returns
 `not_found`. An unsupported model schema retains the parser's
 `unsupported_format` error. The reader uses the same parser as verification.
-Signature checks are performed separately.
+When retained versions require re-verification, the caller uses
+`SignatureVerifier::verify_installed` on each selected version directory with
+a verifier opened against the persisted trust policy. This checks the
+manifest signature, signer role, and signed layer before compatibility is
+evaluated. A trust error blocks startup or activation.
 
 For directory update verification, the caller reads the other channels and
 overlays the verified candidate after the payload hashes pass. The replaced

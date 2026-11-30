@@ -34,7 +34,12 @@ class FakeSource final : public Source {
         .frozen = {{.channel = "app",
                     .artifact_id = "art-0031",
                     .version = {.major = 1, .minor = 3, .patch = 0}}},
-        .timed_out_images = {{.major = 4, .minor = 0, .patch = 0}},
+        .timed_out_images = {{.channel = "base",
+                              .artifact_id = "art-0049",
+                              .version = {.major = 4, .minor = 0, .patch = 0}},
+                             {.channel = "base",
+                              .artifact_id = "art-0048",
+                              .version = {.major = 4, .minor = 0, .patch = 0}}},
         .acknowledged_result_id = 7};
   }
 };
