@@ -68,7 +68,9 @@ parent directory. Readers can read the committed file directly.
 
 The [state fixture](../tests/fixtures/state/state_v1.json) shows the public
 UTF-8 JSON format. Readers accept later format versions and preserve unknown
-top-level and channel members on rewrite. The
+top-level, channel and `health` members by JSON value on rewrite. Known fields
+take precedence. Update the existing `health` record inside
+`StateStore::update` to preserve unrelated members under the store lock. The
 [shipped versions fixture](../tests/fixtures/state/shipped_versions.json)
 shows how to declare a shipped version or an empty channel for initialisation.
 

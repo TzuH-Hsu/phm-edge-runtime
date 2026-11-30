@@ -158,6 +158,7 @@ struct DeviceHealth {
   std::optional<bool> healthy;     // empty until the first health check
   std::vector<std::string> unmet;  // condition names, e.g. "plausible_outputs"
   std::uint32_t recovery_attempts = 0;
+  UnknownMembers unknown;
 
   friend bool operator==(const DeviceHealth&, const DeviceHealth&) = default;
 };

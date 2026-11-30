@@ -402,9 +402,7 @@ bool read_value(const Json& value, BlocklistEntry& output) {
 }
 
 bool read_value(const Json& value, DeviceHealth& output) {
-  ObjectReader reader(value);
-  health_fields(output, reader);
-  return reader.valid();
+  return read_record(value, output, health_fields<DeviceHealth, ObjectReader>);
 }
 
 std::optional<std::int64_t> read_format_version(const Json& object) {
@@ -559,10 +557,7 @@ OrderedJson write_value(const BlocklistEntry& value) {
 }
 
 OrderedJson write_value(const DeviceHealth& value) {
-  auto object = OrderedJson::object();
-  auto fields = write_fields(object);
-  health_fields(value, fields);
-  return object;
+  return write_record(value, [](const auto& record, auto& field) { health_fields(record, field); });
 }
 
 bool is_kernel_boot_id(std::string_view id) {
