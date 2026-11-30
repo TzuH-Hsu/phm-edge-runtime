@@ -141,38 +141,33 @@ Expected<bool> hash_matches(int fd, const ManifestFile& file) {
   if (!S_ISREG(info.st_mode)) {
     return make_error(Errc::io_failed, "staged payload is not a regular file");
   }
-  if (file.size && std::cmp_not_equal(info.st_size, *file.size)) {
-    return false;
-  }
 
   const std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> digest{EVP_MD_CTX_new(),
                                                                        &EVP_MD_CTX_free};
   if (!digest || EVP_DigestInit_ex(digest.get(), EVP_sha256(), nullptr) != 1) {
     return make_error(Errc::io_failed, "initialise payload SHA-256");
   }
-  auto remaining = file.size;
+  off_t offset = 0;
   constexpr std::size_t kChunkSize = std::size_t{64} * 1024U;
   std::array<std::byte, kChunkSize> buffer{};
   for (;;) {
-    const auto bytes = retry_interrupted([&] { return ::read(fd, buffer.data(), buffer.size()); });
+    const auto bytes =
+        retry_interrupted([&] { return ::pread(fd, buffer.data(), buffer.size(), offset); });
     if (bytes == -1) {
       return path_error("read staged payload", errno);
     }
     if (bytes == 0) {
       break;
     }
-    const auto count = static_cast<std::size_t>(bytes);
-    if (remaining) {
-      if (count > *remaining) {
-        return false;
-      }
-      *remaining -= count;
+    offset += bytes;
+    if (file.size && std::cmp_greater(offset, *file.size)) {
+      return false;
     }
-    if (EVP_DigestUpdate(digest.get(), buffer.data(), count) != 1) {
+    if (EVP_DigestUpdate(digest.get(), buffer.data(), static_cast<std::size_t>(bytes)) != 1) {
       return make_error(Errc::io_failed, "update payload SHA-256");
     }
   }
-  if (remaining && *remaining != 0) {
+  if (file.size && std::cmp_not_equal(offset, *file.size)) {
     return false;
   }
 
@@ -191,6 +186,22 @@ Expected<bool> hash_matches(int fd, const ManifestFile& file) {
   return encoded == file.sha256;
 }
 
+Expected<CheckOutcome> check_open_payload(const ManifestFile& entry, std::string path, int fd,
+                                          PayloadAttempt attempt) {
+  const auto matches = hash_matches(fd, entry);
+  if (!matches) {
+    return Unexpected{matches.error()};
+  }
+  if (matches.value()) {
+    return CheckOutcome::pass();
+  }
+  if (attempt == PayloadAttempt::clean_refetch) {
+    return CheckOutcome::reject(ResultCode::rejected_hash, "staged payload mismatch",
+                                std::move(path));
+  }
+  return CheckOutcome::fetch_again(std::move(path));
+}
+
 }  // namespace
 
 Expected<bool> listed_path_has_symlink(const std::filesystem::path& files_dir,
@@ -203,6 +214,16 @@ Expected<bool> listed_path_has_symlink(const std::filesystem::path& files_dir,
     return Unexpected{result.error()};
   }
   return result.value().symlink;
+}
+
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static) - checker API.
+Expected<CheckOutcome> ManifestChecker::check_staged_file(const ManifestFile& entry, int fd,
+                                                          PayloadAttempt attempt) const {
+  auto path = normalise_listed_path(entry.path);
+  if (!path) {
+    return CheckOutcome::reject(ResultCode::rejected_manifest, "invalid listed path", entry.path);
+  }
+  return check_open_payload(entry, std::move(*path), fd, attempt);
 }
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static) - checker API.
@@ -223,16 +244,11 @@ Expected<CheckOutcome> ManifestChecker::check_staged_files(
       return CheckOutcome::reject(ResultCode::rejected_manifest, "symlink in staged path",
                                   file.path);
     }
-    const auto matches = hash_matches(opened.value().file.get(), file);
-    if (!matches) {
-      return Unexpected{matches.error()};
-    }
-    if (!matches.value()) {
-      if (refetched.contains(*path)) {
-        return CheckOutcome::reject(ResultCode::rejected_hash, "staged payload mismatch",
-                                    file.path);
-      }
-      return CheckOutcome::fetch_again(std::move(*path));
+    const auto attempt =
+        refetched.contains(*path) ? PayloadAttempt::clean_refetch : PayloadAttempt::initial;
+    auto result = check_open_payload(file, std::move(*path), opened.value().file.get(), attempt);
+    if (!result || result.value().status != CheckStatus::passed) {
+      return result;
     }
   }
   return CheckOutcome::pass();

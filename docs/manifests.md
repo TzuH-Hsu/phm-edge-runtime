@@ -78,15 +78,23 @@ prefix of another path. The paths must avoid the reserved `manifest.json`,
 directory prefixes. Staging and hash verification use no-follow operations to
 keep accesses inside the staging directory.
 
-The verifier checks the SHA-256 of each staged file and also compares its
-length when the manifest supplies a size. On the first mismatch the verifier
-requests a refetch. The downloader deletes the old copy and starts the
-refetch at byte zero. It retains retry state for that staged target and file
-across restarts and resumes interrupted transfers within the same attempt.
-A mismatch after the completed refetch gives `rejected_hash`. A missing file
-or local read failure returns an operational error. The caller performs
-compatibility checks after payload verification and owns result recording and
-staging cleanup.
+After accepting the signed manifest, select its entry for the completed payload
+and call `ManifestChecker::check_staged_file` with a borrowed readable descriptor
+for the exact open regular file. Open the candidate without following symlinks,
+keep it stable and verify it before publishing it under the signed path.
+Reused final files also require verification. The verifier reads from byte zero
+and leaves the descriptor open at its original offset.
+
+Each payload must match its signed SHA-256 and any signed size, including zero.
+With `PayloadAttempt::initial`, a mismatch returns a non-final `redownload`
+with the normalized manifest path. The downloader records the retry for the
+staged identity and file, removes the bad candidate and starts a clean refetch
+from byte zero. Interrupted transfers continue within the same attempt.
+A completed `PayloadAttempt::clean_refetch` mismatch returns `rejected_hash`
+with the same normalized path. Missing files and local stat, read or digest
+failures are operational errors. The whole-directory check shares these
+verification rules for existing payloads. The caller owns publication,
+compatibility checks after payload verification, result recording and cleanup.
 
 ## Image bundle
 
