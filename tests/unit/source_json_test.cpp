@@ -135,12 +135,15 @@ TEST(SourceJson, TimedOutImagesRequireCompleteIdentity) {
   }
 }
 
-TEST(SourceJson, RecognizesOnlyTheDedicatedIdentityDenial) {
+TEST(SourceJson, RecognizesTheDedicatedIdentityDenial) {
   const auto denied = decode_target_answer(R"({"error":"edge_not_active"})");
   ASSERT_FALSE(denied);
   EXPECT_EQ(denied.error().code, Errc::edge_not_active);
   EXPECT_EQ(to_string(denied.error().code), "edge_not_active");
+  EXPECT_TRUE(decode_target_answer(R"({"targets":[],"error":"edge_not_active"})"));
+}
 
+TEST(SourceJson, RejectsOtherSourceErrorObjects) {
   for (const auto* input :
        {R"({"error":"forbidden"})", R"({"error":null})", R"({"error":{"code":"edge_not_active"}})",
         R"({"error":"edge_not_active","extra":true})"}) {
@@ -149,7 +152,6 @@ TEST(SourceJson, RecognizesOnlyTheDedicatedIdentityDenial) {
     ASSERT_FALSE(decoded);
     EXPECT_EQ(decoded.error().code, Errc::parse_failed);
   }
-  EXPECT_TRUE(decode_target_answer(R"({"targets":[],"error":"edge_not_active"})"));
 }
 
 TEST(SourceJson, RejectsInvalidAnswerFixtures) {

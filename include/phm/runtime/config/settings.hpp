@@ -54,8 +54,11 @@ struct UpdateSettings {
   std::string application_unit;
   std::string model_reload_signal;
   std::filesystem::path rescue_log_file;
+  // Defaults allow existing callers to keep using partial aggregate initialization.
+  // NOLINTBEGIN(readability-redundant-member-init)
   std::string server_url{};          // provisioning.server_url, an HTTPS origin
   std::string download_base_path{};  // update.download_base_path, a URL directory path
+  // NOLINTEND(readability-redundant-member-init)
 
   friend bool operator==(const UpdateSettings&, const UpdateSettings&) = default;
 };
