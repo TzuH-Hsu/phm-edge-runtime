@@ -78,7 +78,25 @@ TEST(CommandSourceTest, SendsExactQueryAndReadsAnswer) {
   const auto expected = decode_target_answer(read_file(answer_file));
   ASSERT_TRUE(expected) << expected.error().message;
   EXPECT_EQ(answer.value(), expected.value());
+  ASSERT_EQ(answer.value().timed_out_images.size(), 2U);
+  EXPECT_EQ(answer.value().timed_out_images.front(),
+            (FrozenVersion{.channel = "base",
+                           .artifact_id = "art-0049",
+                           .version = {.major = 4, .minor = 0, .patch = 0}}));
   EXPECT_EQ(read_file(query_file), read_file(source_fixture("query.json")));
+}
+
+TEST(CommandSourceTest, RecognizesIdentityDenialOnlyAfterSuccessfulExit) {
+  const std::string reply = R"(cat >/dev/null; printf '%s\n' '{"error":"edge_not_active"}')";
+  CommandSource denied({"/bin/sh", "-c", reply}, 5s);
+  const auto answer = denied.query_targets({});
+  ASSERT_FALSE(answer);
+  EXPECT_EQ(answer.error().code, Errc::edge_not_active);
+
+  CommandSource failed({"/bin/sh", "-c", reply + "; exit 3"}, 5s);
+  const auto failed_answer = failed.query_targets({});
+  ASSERT_FALSE(failed_answer);
+  EXPECT_EQ(failed_answer.error().code, Errc::external_command_failed);
 }
 
 TEST(CommandSourceTest, ReturnsExitStatusAndSignal) {

@@ -318,6 +318,131 @@ TEST_F(StateStoreTest, RetrySyncsTheDirectoryWhenTheChangeIsAlreadyVisible) {
 
 // GoogleTest assertion macros inflate the measured complexity.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(StateStoreTest, RecordsPhaseRevisionsFromTheLockedDocument) {
+  write_text(options().shipped_versions_file, fixture("state/shipped_versions.json"));
+  const auto writer = StateStore::open(options(), clock());
+  const auto other = StateStore::open(options(), clock());
+  ASSERT_TRUE(writer);
+  ASSERT_TRUE(other);
+  ASSERT_TRUE(other.value()->update(count_model_failure));
+  const auto switching = writer.value()->update([](const StateDocument& current) {
+    auto next = current;
+    auto& image = next.channels.at("image");
+    image.state = ChannelState::switching;
+    image.target = Version{.major = 4, .minor = 1, .patch = 0};
+    image.target_artifact_id = "artifact-trial";
+    ImageAttempt attempt;
+    attempt.channel = "image";
+    attempt.artifact_id = "artifact-trial";
+    attempt.version = Version{.major = 4, .minor = 1, .patch = 0};
+    attempt.switching_revision = current.revision + 1;
+    attempt.source_os_boot_id = "11111111-1111-4111-8111-111111111111";
+    image.image_attempt = std::move(attempt);
+    return next;
+  });
+  ASSERT_TRUE(switching) << switching.error().message;
+  const auto switching_revision = switching.value().revision;
+  const auto& switched_attempt = switching.value().channels.at("image").image_attempt;
+  if (!switched_attempt) {
+    FAIL() << "expected a committed switching attempt";
+  }
+  EXPECT_EQ(switched_attempt->switching_revision, switching_revision);
+
+  const auto trial =
+      other.value()->update([](const StateDocument& current) -> Expected<StateDocument> {
+        auto next = current;
+        auto& image = next.channels.at("image");
+        if (!image.image_attempt) {
+          return make_error(Errc::invalid_argument, "expected a committed switching attempt");
+        }
+        image.state = ChannelState::trial;
+        image.current = std::exchange(image.target, std::nullopt);
+        image.current_artifact_id = std::exchange(image.target_artifact_id, std::nullopt);
+        const auto revision = current.revision + 1;
+        image.image_attempt->trial_boots.push_back({
+            .os_boot_id = "22222222-2222-4222-8222-222222222222",
+            .first_revision = revision,
+            .last_revision = revision,
+            .unknown = {},
+        });
+        return next;
+      });
+  ASSERT_TRUE(trial) << trial.error().message;
+  const auto reopened = StateStore::open(options(), clock());
+  ASSERT_TRUE(reopened);
+  EXPECT_EQ(reopened.value()->document(), trial.value());
+  const auto& attempt = reopened.value()->document().channels.at("image").image_attempt;
+  if (!attempt) {
+    FAIL() << "expected a committed trial attempt";
+  }
+  EXPECT_EQ(attempt->switching_revision, switching_revision);
+  ASSERT_EQ(attempt->trial_boots.size(), 1U);
+  EXPECT_EQ(attempt->trial_boots.front().first_revision, trial.value().revision);
+  EXPECT_EQ(attempt->trial_boots.front().last_revision, trial.value().revision);
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(StateStoreTest, RetryCommitsTheSameRollbackIntentAndPendingEvidence) {
+  const auto fixture_document = decode_state_document(fixture("state/state_image_trial.json"));
+  ASSERT_TRUE(fixture_document);
+  auto initial = fixture_document.value();
+  const auto intent =
+      std::exchange(initial.channels.at("image").image_rollback_intent, std::nullopt);
+  write_text(options().state_file, encode_state_document(initial));
+  auto image_only = options();
+  image_only.channels.resize(1);
+  auto ops = std::make_unique<InterruptedWrite>(WriteStep::before_sync_directory);
+  auto* interruption = ops.get();
+  const auto store = StateStore::open(image_only, clock(), std::move(ops));
+  ASSERT_TRUE(store);
+
+  const auto prepare = [&intent](const StateDocument& current) {
+    auto next = current;
+    next.channels.at("image").image_rollback_intent = intent;
+    return next;
+  };
+  interruption->arm();
+  const auto interrupted = store.value()->update(prepare);
+  ASSERT_FALSE(interrupted);
+  EXPECT_EQ(interrupted.error().code, Errc::io_failed);
+  const auto retry = store.value()->update(prepare);
+  ASSERT_TRUE(retry);
+  EXPECT_EQ(retry.value().revision, initial.revision + 1);
+  EXPECT_EQ(retry.value().channels, fixture_document.value().channels);
+  EXPECT_EQ(retry.value().unacknowledged_results, initial.unacknowledged_results);
+  EXPECT_EQ(retry.value().blocklist, initial.blocklist);
+
+  const auto reopened = StateStore::open(image_only, clock());
+  ASSERT_TRUE(reopened);
+  EXPECT_EQ(reopened.value()->document(), retry.value());
+}
+
+TEST_F(StateStoreTest, RejectsMalformedActivationEvidenceBeforeWriting) {
+  const auto contents = fixture("state/state_image_trial.json");
+  write_text(options().state_file, contents);
+  auto image_only = options();
+  image_only.channels.resize(1);
+  const auto store = StateStore::open(image_only, clock());
+  ASSERT_TRUE(store);
+  const auto rejected =
+      store.value()->update([](const StateDocument& current) -> Expected<StateDocument> {
+        auto next = current;
+        auto& attempt = next.channels.at("image").image_attempt;
+        if (!attempt || !attempt->activation_evidence) {
+          return make_error(Errc::invalid_argument, "expected stored activation evidence");
+        }
+        attempt->activation_evidence->members.emplace("invalid", "{");
+        return next;
+      });
+  ASSERT_FALSE(rejected);
+  EXPECT_EQ(rejected.error().code, Errc::io_failed);
+  EXPECT_EQ(file_text(options().state_file), contents);
+  EXPECT_FALSE(std::filesystem::exists(temp_file()));
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_F(StateStoreTest, BusyOpenLeavesAnInProgressTemporaryFileAlone) {
   const auto original = fixture("state/state_v1.json");
   write_text(options().state_file, original);

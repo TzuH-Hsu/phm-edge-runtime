@@ -7,9 +7,11 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <phm/runtime/state/resume.hpp>
 #include <phm/runtime/state/state_document.hpp>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace phm::runtime::state {
 namespace {
@@ -105,6 +107,109 @@ TEST(StateDocument, RoundTripsAbsentCompleteAndPartialImageMarkers) {
   const auto reloaded = decode_state_document(encode_state_document(decoded.value()));
   ASSERT_TRUE(reloaded) << reloaded.error().message;
   EXPECT_EQ(reloaded.value(), decoded.value());
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST(StateDocument, RoundTripsImageTrialAndRollbackThroughResume) {
+  const auto decoded = decode_state_document(fixture("state_image_trial.json"));
+  ASSERT_TRUE(decoded) << decoded.error().message;
+  const auto& image = decoded.value().channels.at("image");
+  if (!image.image_attempt || !image.image_rollback_intent) {
+    FAIL() << "expected an image attempt and rollback intent";
+  }
+  const auto& attempt = *image.image_attempt;
+  EXPECT_EQ(attempt.artifact_id, "artifact-trial");
+  EXPECT_EQ(attempt.version, Version::parse("4.1.0").value_or(Version{}));
+  EXPECT_EQ(attempt.switching_revision, 50U);
+  EXPECT_EQ(attempt.original_slot, "rootfs.0");
+  EXPECT_EQ(attempt.target_slot, "rootfs.1");
+  EXPECT_TRUE(attempt.activation_evidence);
+  ASSERT_EQ(attempt.trial_boots.size(), 2U);
+  EXPECT_EQ(attempt.trial_boots.back().last_revision, 58U);
+  ASSERT_TRUE(attempt.first_switching_send);
+  ASSERT_TRUE(attempt.first_new_slot_heartbeat_ack);
+  EXPECT_FALSE(attempt.first_new_slot_heartbeat_ack.value_or(ImageTrialAck{}).clock_synced_at_ack);
+  EXPECT_TRUE(attempt.first_synced_observation);
+  EXPECT_TRUE(attempt.timed_out_mark_pending);
+  EXPECT_EQ(attempt.unknown.at("future_attempt_member"), R"({"counter":3})");
+  const auto& intent = *image.image_rollback_intent;
+  EXPECT_EQ(intent.code, ResultCode::rolled_back);
+  EXPECT_EQ(intent.detail, "frozen");
+  EXPECT_FALSE(intent.safe_artifact_id);
+  EXPECT_EQ(plan_resume(image), ResumeAction::continue_trial);
+  EXPECT_EQ(record_after_resume(image, plan_resume(image)), image);
+
+  const auto reloaded = decode_state_document(encode_state_document(decoded.value()));
+  ASSERT_TRUE(reloaded) << reloaded.error().message;
+  EXPECT_EQ(reloaded.value(), decoded.value());
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST(StateDocument, LegacyTimingAndExplicitNullHaveNoImageAttemptOrIntent) {
+  for (const auto* additions : {"", R"(,"image_attempt":null,"image_rollback_intent":null)"}) {
+    const auto decoded =
+        decode_state_document(std::string{R"({"format_version":1,"revision":50,"channels":{"image":{
+          "kind":"image","state":"switching","switching_revision":50,
+          "timed_out_mark_pending":true,"awaiting_boot_id":"legacy-boot")"} +
+                              additions + "}}}");
+    ASSERT_TRUE(decoded) << decoded.error().message;
+    const auto& image = decoded.value().channels.at("image");
+    EXPECT_TRUE(image.timed_out_mark_pending);
+    EXPECT_FALSE(image.image_attempt);
+    EXPECT_FALSE(image.image_rollback_intent);
+    EXPECT_EQ(plan_resume(image), ResumeAction::resolve_image_boot);
+    EXPECT_EQ(record_after_resume(image, plan_resume(image)), image);
+    const auto reloaded = decode_state_document(encode_state_document(decoded.value()));
+    ASSERT_TRUE(reloaded) << reloaded.error().message;
+    EXPECT_EQ(reloaded.value(), decoded.value());
+  }
+}
+
+TEST(StateDocument, RejectsInvalidImageRecords) {
+  constexpr std::array replacements{
+      std::pair{R"("switching_revision": 50)", R"("switching_revision": 0)"},
+      std::pair{R"("artifact_id": "artifact-trial")", R"("artifact_id": "")"},
+      std::pair{R"("source_os_boot_id": "11111111-1111-4111-8111-111111111111")",
+                R"("source_os_boot_id": "invalid")"},
+      std::pair{R"("revision": 51)", R"("revision": 52)"},
+      std::pair{R"("revision": 54)", R"("revision": 55)"},
+      std::pair{R"("last_revision": 58)", R"("last_revision": 59)"},
+      std::pair{R"("safe_slot": "rootfs.0")", R"("safe_slot": "rootfs.1")"},
+      std::pair{R"("code": "rolled_back")", R"("code": "applied")"},
+      std::pair{R"("detail": "frozen")", R"("detail": null)"},
+  };
+  for (const auto& [original, replacement] : replacements) {
+    auto data = fixture("state_image_trial.json");
+    const auto index = data.find(original);
+    ASSERT_NE(index, std::string::npos);
+    data.replace(index, std::string_view{original}.size(), replacement);
+    SCOPED_TRACE(replacement);
+    const auto decoded = decode_state_document(data);
+    ASSERT_FALSE(decoded);
+    EXPECT_EQ(decoded.error().code, Errc::parse_failed);
+  }
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST(StateDocument, RejectsSyncObservationFromABootBeforeTheAck) {
+  const auto decoded = decode_state_document(fixture("state_image_trial.json"));
+  ASSERT_TRUE(decoded);
+  auto document = decoded.value();
+  auto& image_attempt = document.channels.at("image").image_attempt;
+  if (!image_attempt || !image_attempt->first_synced_observation ||
+      !image_attempt->first_new_slot_heartbeat_ack || image_attempt->trial_boots.size() != 2U) {
+    FAIL() << "expected two boot ranges and the ACK and sync observation";
+  }
+  auto& attempt = *image_attempt;
+  attempt.first_synced_observation->os_boot_id = attempt.trial_boots.front().os_boot_id;
+  attempt.first_new_slot_heartbeat_ack->os_boot_id = attempt.trial_boots.back().os_boot_id;
+  attempt.first_new_slot_heartbeat_ack->revision = attempt.trial_boots.back().first_revision;
+  const auto rejected = decode_state_document(encode_state_document(document));
+  ASSERT_FALSE(rejected);
+  EXPECT_EQ(rejected.error().code, Errc::parse_failed);
 }
 
 TEST(StateDocument, RejectsInvalidFormatVersions) {

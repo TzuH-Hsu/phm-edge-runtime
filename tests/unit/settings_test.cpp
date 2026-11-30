@@ -85,7 +85,7 @@ class SettingsTest : public ::testing::Test {
   std::filesystem::path dir_;
 };
 
-TEST_F(SettingsTest, LoadsOnlyUpdateSettingsAndAcceptsComments) {
+TEST_F(SettingsTest, LoadsUpdateAndProvisioningSettingsAndAcceptsComments) {
   const auto result = load_update_settings(valid_fixture());
   ASSERT_TRUE(result);
   const auto& settings = result.value();
@@ -123,6 +123,8 @@ TEST_F(SettingsTest, LoadsOnlyUpdateSettingsAndAcceptsComments) {
       .application_unit = "app.service",
       .model_reload_signal = "SIGHUP",
       .rescue_log_file = "/data/update/rescue.log",
+      .server_url = "https://updates.example.com",
+      .download_base_path = "/artifacts/releases/",
   };
   EXPECT_EQ(settings, expected);
 }
@@ -160,6 +162,7 @@ TEST_F(SettingsTest, EveryUpdateKeyIsRequired) {
       "application_unit",
       "model_reload_signal",
       "rescue_log_file",
+      "download_base_path",
   });
   for (const auto key : kRequired) {
     SCOPED_TRACE(key);
@@ -167,6 +170,95 @@ TEST_F(SettingsTest, EveryUpdateKeyIsRequired) {
   }
   expect_error(R"({"queue": {}})", Errc::config_missing, "update.channels");
   expect_error(R"({"update": []})", Errc::config_invalid, "update.channels");
+}
+
+TEST_F(SettingsTest, RequiresProvisioningServerUrl) {
+  const auto config = read_fixture();
+  expect_error(change_setting(config, "server_url"), Errc::config_missing,
+               "provisioning.server_url");
+  const auto no_provisioning = config.substr(config.find("  \"update\""));
+  expect_error("{" + no_provisioning, Errc::config_missing, "provisioning.server_url");
+  expect_error("{\"provisioning\":null," + no_provisioning, Errc::config_invalid,
+               "provisioning.server_url");
+}
+
+TEST_F(SettingsTest, PreservesValidHttpsOriginsAndDirectoryPaths) {
+  const auto config = read_fixture();
+  for (const auto* origin : {"HTTPS://Example.COM:443", "https://192.0.2.1:8443",
+                             "https://[2001:db8::1]", "https://[2001:db8::1]:65535"}) {
+    write(change_setting(change_setting(config, "server_url", json_string(origin)),
+                         "download_base_path", R"("/example/releases%20new/")"));
+    const auto result = load_update_settings(file_path());
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result.value().server_url, origin);
+    EXPECT_EQ(result.value().download_base_path, "/example/releases%20new/");
+  }
+}
+
+TEST_F(SettingsTest, ValidatesProvisionedHttpsOriginWithoutDisclosingItsValue) {
+  const auto config = read_fixture();
+  constexpr std::array kInvalid{
+      "null",
+      "42",
+      R"("")",
+      R"("http://example.com")",
+      R"("https://")",
+      R"("https://example.com/")",
+      R"("https://example.com/artifacts")",
+      R"("https://example.com?private")",
+      R"("https://example.com#private")",
+      R"("https://private@example.com")",
+      R"("https://exa mple.com")",
+      R"("https://example.com:")",
+      R"("https://example.com:+443")",
+      R"("https://example.com:65536")",
+      R"("https://example.com:0")",
+      R"("https://[not-an-address]")",
+      R"("https://[::1")",
+      R"("https://example.com\u0000")",
+  };
+  for (const auto* invalid : kInvalid) {
+    SCOPED_TRACE(invalid);
+    write(change_setting(config, "server_url", invalid));
+    const auto result = load_update_settings(file_path());
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, Errc::config_invalid);
+    EXPECT_EQ(result.error().message, "invalid provisioning.server_url");
+  }
+}
+
+TEST_F(SettingsTest, ValidatesDownloadBaseDirectoryWithoutDisclosingItsValue) {
+  const auto config = read_fixture();
+  constexpr std::array kInvalid{
+      "null",
+      "42",
+      R"("")",
+      R"("/")",
+      R"("artifacts/")",
+      R"("/artifacts")",
+      R"("//artifacts/")",
+      R"("/artifacts//releases/")",
+      R"("/artifacts/./")",
+      R"("/artifacts/../")",
+      R"("/artifacts/%2e%2e/")",
+      R"("/artifacts/%2F/")",
+      R"("/artifacts/%5c/")",
+      R"("/artifacts/%252f/")",
+      R"("/artifacts/%0/")",
+      R"("/artifacts/%00/")",
+      R"("/artifacts/\u0000/")",
+      R"("/artifacts/\\/")",
+      R"("/artifacts/?private/")",
+      R"("/artifacts/#private/")",
+  };
+  for (const auto* invalid : kInvalid) {
+    SCOPED_TRACE(invalid);
+    write(change_setting(config, "download_base_path", invalid));
+    const auto result = load_update_settings(file_path());
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, Errc::config_invalid);
+    EXPECT_EQ(result.error().message, "invalid update.download_base_path");
+  }
 }
 
 TEST_F(SettingsTest, ReportsFirstProblemInContractOrder) {

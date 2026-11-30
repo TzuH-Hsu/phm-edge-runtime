@@ -1,6 +1,10 @@
 {
   // Settings for other components; the update loader never reads them.
   "queue": {"span_s": "not read"},
+  "provisioning": {
+    "server_url": "https://updates.example.com",
+    "future_key": "ignored"
+  },
   "update": {
     "channels": [
       {"name": "image", "kind": "image"},
@@ -36,6 +40,7 @@
     "application_unit": "app.service",
     "model_reload_signal": "SIGHUP",
     "rescue_log_file": "/data/update/rescue.log",
+    "download_base_path": "/artifacts/releases/",
     "future_key": "ignored"
   }
 }
