@@ -39,7 +39,7 @@ struct TargetQuery {
 struct TargetAnswer {
   std::vector<ChannelTarget> targets;  // at most one per channel
   std::vector<FrozenVersion> frozen;
-  std::vector<Version> timed_out_images;
+  std::vector<FrozenVersion> timed_out_images;  // channel, artifact ID and version
   std::optional<std::uint64_t> acknowledged_result_id;
 
   friend bool operator==(const TargetAnswer&, const TargetAnswer&) = default;
@@ -51,6 +51,7 @@ struct TargetAnswer {
 class Source {
  public:
   virtual ~Source() = default;
+  // Return Errc::edge_not_active when the source denies the device identity.
   [[nodiscard]] virtual Expected<TargetAnswer> query_targets(const TargetQuery& query) = 0;
 };
 

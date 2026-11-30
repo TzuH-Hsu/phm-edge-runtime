@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "phm/runtime/config/settings.hpp"
 
+#include <arpa/inet.h>
+
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -12,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -140,6 +144,127 @@ bool load_channel_order(const Json& value, UpdateSettings& settings) {
   return true;
 }
 
+bool is_ascii_alphanumeric(char ch) {
+  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+}
+
+bool is_dns_label(std::string_view label) {
+  return !label.empty() && label.size() <= 63 && is_ascii_alphanumeric(label.front()) &&
+         is_ascii_alphanumeric(label.back()) &&
+         std::ranges::all_of(label, [](char ch) { return is_ascii_alphanumeric(ch) || ch == '-'; });
+}
+
+bool is_dns_or_ipv4_host(std::string_view host) {
+  if (host.find_first_not_of("0123456789.") == std::string_view::npos) {
+    in_addr address{};
+    return ::inet_pton(AF_INET, std::string{host}.c_str(), &address) == 1;
+  }
+  if (host.ends_with('.')) {
+    host.remove_suffix(1);
+  }
+  if (host.empty() || host.size() > 253 || host.ends_with('.')) {
+    return false;
+  }
+  for (auto dot = host.find('.'); dot != std::string_view::npos; dot = host.find('.')) {
+    if (!is_dns_label(host.substr(0, dot))) {
+      return false;
+    }
+    host.remove_prefix(dot + 1);
+  }
+  return is_dns_label(host);
+}
+
+bool is_valid_port_suffix(std::string_view suffix) {
+  if (suffix.empty()) {
+    return true;
+  }
+  if (!suffix.starts_with(':') || suffix.size() == 1) {
+    return false;
+  }
+  suffix.remove_prefix(1);
+  std::uint16_t port = 0;
+  const auto* end =
+      suffix.data() + suffix.size();  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+  // from_chars reads only the bounded range.
+  // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
+  const auto parsed = std::from_chars(suffix.data(), end, port);
+  return parsed.ec == std::errc{} && parsed.ptr == end && port > 0;
+}
+
+bool is_valid_ipv6_authority(std::string_view authority) {
+  const auto close = authority.find(']');
+  if (close == std::string_view::npos || !is_valid_port_suffix(authority.substr(close + 1))) {
+    return false;
+  }
+  const auto host = authority.substr(1, close - 1);
+  in6_addr address{};
+  return host.find('\0') == std::string_view::npos &&
+         ::inet_pton(AF_INET6, std::string{host}.c_str(), &address) == 1;
+}
+
+bool is_https_origin(std::string_view url) {
+  constexpr std::string_view kPrefix = "https://";
+  const auto ascii_lower = [](char ch) {
+    return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch;
+  };
+  if (!std::ranges::equal(url.substr(0, kPrefix.size()), kPrefix, {}, ascii_lower)) {
+    return false;
+  }
+  const auto authority = url.substr(kPrefix.size());
+  if (authority.starts_with('[')) {
+    return is_valid_ipv6_authority(authority);
+  }
+  const auto colon = authority.find(':');
+  return is_dns_or_ipv4_host(authority.substr(0, colon)) &&
+         (colon == std::string_view::npos || is_valid_port_suffix(authority.substr(colon)));
+}
+
+bool is_unambiguous_escape(std::string_view hex) {
+  unsigned byte = 0;
+  const auto* end =
+      hex.data() + hex.size();  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+  // from_chars reads only the bounded range.
+  // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
+  const auto parsed = std::from_chars(hex.data(), end, byte, 16);
+  return parsed.ec == std::errc{} && parsed.ptr == end && byte >= 0x20 && byte != 0x7f &&
+         std::string_view{"/\\.%?#"}.find(static_cast<char>(byte)) == std::string_view::npos;
+}
+
+bool is_download_path_segment(std::string_view segment) {
+  if (segment.empty() || segment == "." || segment == "..") {
+    return false;
+  }
+  constexpr std::string_view kPunctuation = "-._~!$&'()*+,;=:@";
+  while (!segment.empty()) {
+    const auto ch = segment.front();
+    if (ch == '%') {
+      if (segment.size() < 3 || !is_unambiguous_escape(segment.substr(1, 2))) {
+        return false;
+      }
+      segment.remove_prefix(3);
+    } else if (is_ascii_alphanumeric(ch) || kPunctuation.find(ch) != std::string_view::npos) {
+      segment.remove_prefix(1);
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool is_download_base_path(std::string_view path) {
+  if (path.size() < 3 || !path.starts_with('/') || !path.ends_with('/')) {
+    return false;
+  }
+  path.remove_prefix(1);
+  for (auto slash = path.find('/'); slash != std::string_view::npos; slash = path.find('/')) {
+    if (!is_download_path_segment(path.substr(0, slash))) {
+      return false;
+    }
+    path.remove_prefix(slash + 1);
+  }
+  return true;
+}
+
 template <bool (*Validate)(std::string_view)>
 std::optional<std::string> validated_string(const Json& value) {
   auto text = nonempty_string(value);
@@ -219,6 +344,9 @@ constexpr auto kSettings = std::to_array<Setting>({
      .load = load_field<&UpdateSettings::model_reload_signal,
                         validated_string<service::is_valid_signal_name>>},
     {.key = "rescue_log_file", .load = load_field<&UpdateSettings::rescue_log_file, absolute_path>},
+    {.key = "download_base_path",
+     .load =
+         load_field<&UpdateSettings::download_base_path, validated_string<is_download_base_path>>},
 });
 
 Expected<std::string> read_config(const std::filesystem::path& path) {
@@ -278,6 +406,21 @@ Expected<UpdateSettings> load_update_settings(const std::filesystem::path& confi
     if (!setting.load(*value, settings)) {
       return make_error(Errc::config_invalid, "invalid update." + std::string{setting.key});
     }
+  }
+  const auto provisioning = config.find("provisioning");
+  if (provisioning == config.end()) {
+    return make_error(Errc::config_missing, "missing provisioning.server_url");
+  }
+  if (!provisioning->is_object()) {
+    return make_error(Errc::config_invalid, "invalid provisioning.server_url");
+  }
+  const auto origin = provisioning->find("server_url");
+  if (origin == provisioning->end()) {
+    return make_error(Errc::config_missing, "missing provisioning.server_url");
+  }
+  if (!load_field<&UpdateSettings::server_url, validated_string<is_https_origin>>(*origin,
+                                                                                  settings)) {
+    return make_error(Errc::config_invalid, "invalid provisioning.server_url");
   }
   return settings;
 }
