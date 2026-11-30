@@ -19,7 +19,7 @@
 namespace phm::runtime {
 namespace {
 
-TEST(Version, AcceptsThreeCanonicalUnsignedParts) {
+TEST(Version, ComparesVersionPartsNumerically) {
   const auto low = Version::parse("1.9.0");
   const auto high = Version::parse("1.10.0");
   if (!low || !high) {
@@ -29,6 +29,9 @@ TEST(Version, AcceptsThreeCanonicalUnsignedParts) {
   EXPECT_LT(*high, (Version{2, 0, 0}));
   EXPECT_LT(*high, (Version{1, 10, 1}));
   EXPECT_EQ(high->to_string(), "1.10.0");
+}
+
+TEST(Version, AcceptsThreeCanonicalUnsignedParts) {
   EXPECT_EQ(Version::parse("0.0.0"), Version{});
   EXPECT_EQ(Version{}.to_string(), "0.0.0");
   EXPECT_EQ(Version::parse("4294967295.0.1"),
@@ -36,7 +39,7 @@ TEST(Version, AcceptsThreeCanonicalUnsignedParts) {
 }
 
 TEST(Version, RejectsOtherSyntax) {
-  for (const auto text :
+  for (const auto* text :
        {"4294967296.0.0", "1.2.3-rc.1", "1.2.3+build.5", "01.2.3", "1.02.3", "1.2.03", "1.2",
         "1.2.3.4", " 1.2.3", "+1.2.3", "-1.2.3", "1..3", "1.2.3 ", ""}) {
     EXPECT_FALSE(Version::parse(text)) << text;
@@ -107,7 +110,7 @@ TEST(WallTime, RoundTripsStrictUtcMilliseconds) {
 }
 
 TEST(WallTime, RejectsInvalidTimestampSyntaxAndDates) {
-  for (const auto text :
+  for (const auto* text :
        {"2026-01-01T00:05:00Z", "2026-01-01T08:05:00.000+08:00", "2026-02-29T00:05:00.000Z",
         "2026-01-01T24:00:00.000Z", "2026-01-01T00:60:00.000Z", "2026-01-01T00:00:60.000Z",
         "2026-01-01T00:00:00.-01Z", "2026-01-01t00:00:00.000z"}) {

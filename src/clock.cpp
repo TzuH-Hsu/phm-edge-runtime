@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdio>
+#include <utility>
 
 namespace phm::runtime {
 namespace {
@@ -48,7 +49,7 @@ std::string format_wall_time(WallTime time) {
       static_cast<unsigned>(date.day()), static_cast<int>(clock.hours().count()),
       static_cast<int>(clock.minutes().count()), static_cast<int>(clock.seconds().count()),
       static_cast<int>(clock.subseconds().count()));
-  if (written != static_cast<int>(timestamp_size)) {
+  if (std::cmp_not_equal(written, timestamp_size)) {
     return {};
   }
   return std::string{buffer.data(), timestamp_size};
