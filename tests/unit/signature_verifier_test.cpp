@@ -9,9 +9,12 @@
 #include <fstream>
 #include <future>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+
+#include "phm/runtime/verify/manifest_checks.hpp"
 
 namespace phm::runtime::verify {
 namespace {
@@ -94,6 +97,44 @@ TEST_F(SignatureVerifierTest, ReturnsRawSignerAndAcceptsEitherTrustedRoot) {
   const auto app = verify(*verifier.value(), "sig-app.der");
   ASSERT_TRUE(app);
   EXPECT_EQ(app.value().channel, "phm-release-app");
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(SignatureVerifierTest, ManifestCheckerUsesCommittedTrustPolicy) {
+  const auto provisioned = open();
+  ASSERT_TRUE(provisioned) << provisioned.error().message;
+  const auto verifier =
+      open("trust-two", "crls-before-revocation.pem", "retired-none.txt", PolicyOpen::deployed);
+  ASSERT_TRUE(verifier) << verifier.error().message;
+  const ManifestChecker checker{*verifier.value(), "example-compatible"};
+  const CheckContext context{.channel = "stable-model",
+                             .kind = ChannelKind::model,
+                             .artifact_id = "example-model-id",
+                             .target_version = {.major = 2, .minor = 2, .patch = 0},
+                             .current = std::nullopt,
+                             .floor = std::nullopt,
+                             .is_blocklisted = [](const Version&) { return false; },
+                             .files_dir = directory()};
+  const auto manifest = read_fixture("manifest.json");
+  const auto accepted = checker.check_before_download(
+      bytes(manifest), bytes(read_fixture("sig-root-a.der")), context);
+  ASSERT_TRUE(accepted);
+  ASSERT_EQ(accepted.value().outcome.status, CheckStatus::passed);
+  const auto& parsed = accepted.value().manifest;
+  if (!parsed) {
+    FAIL() << "a passed check must return the parsed manifest";
+  }
+  std::ofstream(directory() / "model.bin", std::ios::binary) << "abcd";
+  const auto staged = checker.check_staged_files(*parsed, directory(), {});
+  ASSERT_TRUE(staged);
+  EXPECT_EQ(staged.value().status, CheckStatus::passed);
+
+  const auto rejected = checker.check_before_download(
+      bytes(manifest), bytes(read_fixture("sig-revoked.der")), context);
+  ASSERT_TRUE(rejected);
+  EXPECT_EQ(rejected.value().outcome.code, ResultCode::rejected_signature);
+  EXPECT_FALSE(rejected.value().manifest);
 }
 
 TEST_F(SignatureVerifierTest, ValidatesCertificateAndCrlWithoutWallClock) {

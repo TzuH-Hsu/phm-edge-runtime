@@ -64,6 +64,11 @@ checks the version floor, the blocklist entry for the target identity
 (channel, artifact ID and version), and the minimum upgrade version, in that
 order. A first installation satisfies a valid minimum upgrade requirement.
 
+Build the check context from the source target and the persisted channel record.
+Set `current` and `floor` from the channel record and bind the blocklist lookup to
+the target's configured channel and artifact ID. The checker reads no transport
+settings or timeout marks. The image handler owns trial and rollback decisions.
+
 Application paths are normalized by dropping empty components and `.`
 components. Model paths must already be in normal form. Paths must be nonempty
 relative paths without NUL bytes or `..` components. They must be distinct
