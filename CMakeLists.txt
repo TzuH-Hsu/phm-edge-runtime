@@ -32,6 +32,7 @@ else()
   set(PHM_RUNTIME_SQLITE_TARGET SQLite::SQLite3)
 endif()
 find_package(Threads REQUIRED)
+find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
 
 include(Dependencies)
 add_subdirectory(src)

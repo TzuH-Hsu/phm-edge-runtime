@@ -20,6 +20,7 @@
 #include <phm/runtime/update/service_notifier.hpp>
 #include <phm/runtime/update/source.hpp>
 #include <phm/runtime/update/source_json.hpp>
+#include <phm/runtime/verify/signature_verifier.hpp>
 #include <phm/runtime/version.hpp>
 
 TEST(Skeleton, PublicHeadersCompile) { SUCCEED(); }
