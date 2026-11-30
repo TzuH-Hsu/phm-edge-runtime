@@ -77,6 +77,14 @@ std::optional<FrozenVersion> parse_frozen(const Json& object) {
   return FrozenVersion{.channel = *channel, .artifact_id = *artifact_id, .version = *version};
 }
 
+std::optional<FrozenVersion> parse_timeout_mark(const Json& object) {
+  auto mark = parse_frozen(object);
+  if (!mark || mark->channel.empty() || mark->artifact_id.empty()) {
+    return std::nullopt;
+  }
+  return mark;
+}
+
 template <typename T, typename Parse>
 bool read_optional_array(const Json& object, std::string_view name, std::vector<T>& values,
                          Parse parse) {
@@ -162,6 +170,12 @@ Expected<TargetAnswer> decode_target_answer(std::string_view json) {
   if (!object.is_object()) {
     return make_error(Errc::parse_failed, "source answer must be a JSON object");
   }
+  if (object.size() == 1) {
+    const auto* error = string_member(object, "error");
+    if (error != nullptr && *error == "edge_not_active") {
+      return make_error(Errc::edge_not_active, "update source denied the device identity");
+    }
+  }
   auto targets = read_targets(object);
   if (!targets) {
     return Unexpected<Error>{targets.error()};
@@ -173,7 +187,8 @@ Expected<TargetAnswer> decode_target_answer(std::string_view json) {
   if (!read_optional_array(object, "frozen", result.frozen, parse_frozen)) {
     return make_error(Errc::parse_failed, "invalid frozen array in source answer");
   }
-  if (!read_optional_array(object, "timed_out_images", result.timed_out_images, parse_version)) {
+  if (!read_optional_array(object, "timed_out_images", result.timed_out_images,
+                           parse_timeout_mark)) {
     return make_error(Errc::parse_failed, "invalid timed_out_images array in source answer");
   }
   if (!read_acknowledgement(object, result.acknowledged_result_id)) {
