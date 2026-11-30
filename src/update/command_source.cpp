@@ -232,27 +232,33 @@ class Child {
   ~Child() {
     if (pid_ > 0) {
       static_cast<void>(::kill(-pid_, SIGKILL));
-      int status = 0;
-      while (::waitpid(pid_, &status, 0) == -1 && errno == EINTR) {
-      }
+      reap();
     }
   }
 
-  [[nodiscard]] Expected<std::optional<int>> check_exit() {
+  [[nodiscard]] Expected<std::optional<siginfo_t>> check_exit() {
+    // Keep the leader waitable so failure cleanup can still signal its process group.
+    siginfo_t status{};
+    for (;;) {
+      if (::waitid(P_PID, static_cast<id_t>(pid_), &status, WEXITED | WNOHANG | WNOWAIT) == 0) {
+        return status.si_pid == 0 ? std::nullopt : std::optional{status};
+      }
+      const int error = errno;
+      if (error == EINTR) {
+        continue;
+      }
+      if (error == ECHILD) {
+        pid_ = 0;
+      }
+      return system_error(Errc::io_failed, "waitid", error);
+    }
+  }
+
+  void reap() {
+    const auto pid = std::exchange(pid_, 0);
     int status = 0;
-    const auto result = ::waitpid(pid_, &status, WNOHANG);
-    if (result > 0) {
-      pid_ = 0;
-      return std::optional{status};
+    while (::waitpid(pid, &status, 0) == -1 && errno == EINTR) {
     }
-    if (result == 0 || errno == EINTR) {
-      return std::optional<int>{};
-    }
-    const int error = errno;
-    if (error == ECHILD) {
-      pid_ = 0;
-    }
-    return system_error(Errc::io_failed, "waitpid", error);
   }
 
  private:
@@ -359,13 +365,10 @@ Expected<Done> read_answer(FileDescriptor& output, std::string& answer) {
   return Done{};
 }
 
-Expected<std::string> check_status(int status, std::string answer) {
-  if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-    return answer;
-  }
-  const auto detail = WIFSIGNALED(status) ? "signal " + std::to_string(WTERMSIG(status))
-                                          : "status " + std::to_string(WEXITSTATUS(status));
-  return make_error(Errc::external_command_failed, "source command exited with " + detail);
+Unexpected<Error> exit_error(const siginfo_t& status) {
+  const std::string detail = status.si_code == CLD_EXITED ? "status " : "signal ";
+  return make_error(Errc::external_command_failed,
+                    "source command exited with " + detail + std::to_string(status.si_status));
 }
 
 Expected<Done> poll_pipes(FileDescriptor& input, FileDescriptor& output, std::string_view& query,
@@ -401,23 +404,28 @@ Expected<std::string> exchange(Child& child, FileDescriptor& input, FileDescript
 
   for (;;) {
     const auto remaining = deadline - SteadyClock::now();
+    const auto observed = child.check_exit();
+    if (!observed) {
+      return Unexpected<Error>{observed.error()};
+    }
+    const auto& status = observed.value();
+    if (status) {
+      if (status->si_code != CLD_EXITED || status->si_status != 0) {
+        return exit_error(*status);
+      }
+      if (input.get() < 0 && output.get() < 0) {
+        child.reap();
+        return answer;
+      }
+    }
+
     if (remaining <= SteadyClock::duration::zero()) {
       return make_error(Errc::external_command_failed,
                         "source command timed out after " + std::to_string(timeout.count()) + " s");
     }
-    auto wait = std::chrono::ceil<std::chrono::milliseconds>(remaining);
-    if (input.get() < 0 && output.get() < 0) {
-      const auto status = child.check_exit();
-      if (!status) {
-        return Unexpected<Error>{status.error()};
-      }
-      if (status.value()) {
-        return check_status(*status.value(), std::move(answer));
-      }
-      // Both pipes can be closed before the process exits, including when it hangs.
-      wait = std::min(wait, 10ms);
-    }
-
+    const auto until_deadline = std::chrono::ceil<std::chrono::milliseconds>(remaining);
+    // A descendant can hold a pipe open after its leader exits.
+    const auto wait = status ? until_deadline : std::min(until_deadline, 10ms);
     if (const auto pumped = poll_pipes(input, output, query, answer, wait); !pumped) {
       return Unexpected<Error>{pumped.error()};
     }

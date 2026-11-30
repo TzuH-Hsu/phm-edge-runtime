@@ -107,19 +107,25 @@ TEST(CommandSourceTest, TimesOutWhileWaitingForTheProcessGroup) {
   EXPECT_LT(elapsed, 5s);
 }
 
-TEST(CommandSourceTest, KillsDescendantsOnTimeout) {
+void expect_command_error(const Expected<TargetAnswer>& answer, std::string_view expected_error) {
+  ASSERT_FALSE(answer);
+  EXPECT_EQ(answer.error().code, Errc::external_command_failed);
+  EXPECT_NE(answer.error().message.find(expected_error), std::string::npos)
+      << answer.error().message;
+}
+
+void expect_descendant_stopped(std::string_view finish, std::string_view expected_error) {
   const TempDir tmp;
   const auto probe = tmp.path() / "descendant";
   ASSERT_EQ(::mkfifo(probe.c_str(), S_IRUSR | S_IWUSR), 0);
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg) - POSIX open.
   const int reader = ::open(probe.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
   ASSERT_GE(reader, 0);
-  CommandSource source(
-      {"/bin/sh", "-c", "(exec 3>\"$1\"; printf x >&3; sleep 30) & wait", "source", probe.string()},
-      1s);
+  const std::string script = R"(exec 3>"$1"; printf x >&3; sleep 30 & )" + std::string(finish);
+  CommandSource source({"/bin/sh", "-c", script, "source", probe.string()}, 1s);
 
   const auto answer = source.query_targets({});
-  // The descendant writes one byte and retains the writer until it dies.
+  // The shell writes one byte, and the descendant inherits the writer.
   char started = 0;
   const auto bytes = ::read(reader, &started, 1);
   char discarded = 0;
@@ -131,9 +137,17 @@ TEST(CommandSourceTest, KillsDescendantsOnTimeout) {
   }
   static_cast<void>(::close(reader));
 
-  EXPECT_FALSE(answer);
+  expect_command_error(answer, expected_error);
   EXPECT_TRUE(bytes == 1 && started == 'x');
   EXPECT_EQ(end_of_stream, 0);
+}
+
+TEST(CommandSourceTest, KillsDescendantsOnTimeout) {
+  expect_descendant_stopped("wait", "timed out");
+}
+
+TEST(CommandSourceTest, ReportsFailedExitWithStdoutHeldOpenAndKillsDescendants) {
+  expect_descendant_stopped("exit 3", "status 3");
 }
 
 TEST(CommandSourceTest, ReportsMalformedOutputAndSpawnFailure) {
