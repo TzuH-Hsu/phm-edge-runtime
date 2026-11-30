@@ -31,13 +31,13 @@ class SignatureVerifierTest : public testing::Test {
     return SignatureVerifier::create(fixtures / trust, fixtures / revocations);
   }
 
-  [[nodiscard]] VerifyResult verify(const SignatureVerifier& verifier,
-                                    std::string_view name) const {
+  [[nodiscard]] static VerifyResult verify(const SignatureVerifier& verifier,
+                                           std::string_view name) {
     return verifier.verify(bytes(read_fixture("manifest.json")), bytes(read_fixture(name)));
   }
 
-  void expect_rejection(const SignatureVerifier& verifier, std::string_view name,
-                        SignatureFailure reason) const {
+  static void expect_rejection(const SignatureVerifier& verifier, std::string_view name,
+                               SignatureFailure reason) {
     const auto result = verify(verifier, name);
     ASSERT_FALSE(result) << name;
     EXPECT_EQ(result.error().reason, reason) << name;

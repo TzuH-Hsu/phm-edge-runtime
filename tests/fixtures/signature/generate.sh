@@ -83,7 +83,24 @@ cp root-a.pem trust-one/
 cp root-a.pem root-b.pem trust-two/
 cat root-a.crl.pem root-b.crl.pem > revocation-list.pem
 
-printf '%s\n' '{"channel": "model", "version": "2.2.0", "files": [{"path": "model.bin", "sha256": "88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589", "size": 4}], "min_upgrade_from": null, "runtime_contract": 3, "feature_set_version": 2}' > manifest.json
+cat > manifest.json <<'JSON'
+{
+  "schema_version": 1,
+  "channel": "model",
+  "min_upgrade_from": null,
+  "runtime_contract": 3,
+  "model": {
+    "version": "2.2.0",
+    "path": "model.bin",
+    "sha256": "88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589"
+  },
+  "input": {
+    "feature_contract": {
+      "feature_set_version": 2
+    }
+  }
+}
+JSON
 sed 's/"2\.2\.0"/"2.2.1"/' manifest.json > manifest-tampered.json
 
 sign() {  # $1 = signer name, $2 = output file
