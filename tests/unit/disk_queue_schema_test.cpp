@@ -35,6 +35,35 @@ TEST(DiskQueueSchema, OpenSetsWalAndSynchronousFull) {
             "queue_drop_record,queue_items");
 }
 
+TEST(DiskQueueSchema, OpenRejectsWhenWriterCannotEnableWal) {
+  const TempDir dir;
+  {
+    const RawConnection other(dir.database());
+    other.exec("PRAGMA journal_mode = DELETE");
+    other.exec("BEGIN EXCLUSIVE");
+    const auto result = DiskQueue::open(dir.database(), kSpan);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, QueueErrc::open_failed);
+    EXPECT_EQ(result.error().sqlite_code, SQLITE_BUSY);
+    EXPECT_NE(result.error().message.find("journal_mode = WAL"), std::string::npos);
+  }
+  EXPECT_NE(open_queue(dir.database()), nullptr);
+}
+
+TEST(DiskQueueSchema, DurabilityConfigurationFailsWhenSynchronousCannotBeSet) {
+  const TempDir dir;
+  const RawConnection raw(dir.database());
+  raw.exec("PRAGMA journal_mode = WAL");
+  raw.exec("PRAGMA synchronous = NORMAL");
+  raw.exec("BEGIN");
+  // WAL is already enabled. SQLite rejects changes to synchronous during a transaction.
+  EXPECT_EQ(detail::configure_connection(raw.get()), SQLITE_ERROR);
+  EXPECT_EQ(raw.query_text("PRAGMA synchronous"), "1");
+  raw.exec("ROLLBACK");
+  EXPECT_EQ(detail::configure_connection(raw.get()), SQLITE_OK);
+  EXPECT_EQ(raw.query_text("PRAGMA synchronous"), "2");
+}
+
 TEST(DiskQueueSchema, ReopenRecoversItemsInOrderAndTheDropRecord) {
   const TempDir dir;
   const auto rows = load_operations();
@@ -48,6 +77,9 @@ TEST(DiskQueueSchema, ReopenRecoversItemsInOrderAndTheDropRecord) {
     items_before = queue->peek_batch(100).value();
     record_before = queue->drop_record().value();
     mark_before = queue->watermark().value();
+    const auto status = queue->status().value();
+    EXPECT_EQ(status.watermark, mark_before);
+    EXPECT_EQ(status.drop_record, record_before);
   }
   const auto queue = open_queue(dir.database());
   ASSERT_NE(queue, nullptr);
@@ -57,6 +89,9 @@ TEST(DiskQueueSchema, ReopenRecoversItemsInOrderAndTheDropRecord) {
   EXPECT_EQ(queue->peek_batch(100).value(), items_before);
   EXPECT_EQ(queue->drop_record().value(), record_before);
   EXPECT_EQ(queue->watermark().value(), mark_before);
+  const auto status = queue->status().value();
+  EXPECT_EQ(status.watermark, mark_before);
+  EXPECT_EQ(status.drop_record, record_before);
 }
 
 TEST(DiskQueueSchema, ReopenKeepsAnOpenDropPeriod) {

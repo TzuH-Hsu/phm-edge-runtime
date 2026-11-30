@@ -86,6 +86,12 @@ struct DropRecord {
   friend bool operator==(const DropRecord&, const DropRecord&) = default;
 };
 
+// Queue metrics from one committed snapshot. The full flag is in drop_record.
+struct QueueStatus {
+  Watermark watermark;
+  DropRecord drop_record;
+};
+
 enum class QueueErrc : std::uint8_t {
   invalid_argument,      // bad key, payload size, span or batch size; nothing touched
   open_failed,           // the file cannot be opened or created, is not a SQLite database,
@@ -139,6 +145,9 @@ class DiskQueue {
   // Deletes the item with this key and counts it in the drop record.
   // Exempt items cannot be counted: exempt_not_droppable.
   [[nodiscard]] QueueResult<RemoveOutcome> remove_as_dropped(std::string_view key);
+
+  // Reads the watermark, full flag and persisted drops from one SQLite snapshot.
+  [[nodiscard]] QueueResult<QueueStatus> status() const;
 
   [[nodiscard]] QueueResult<Watermark> watermark() const;
   [[nodiscard]] QueueResult<DropRecord> drop_record() const;
