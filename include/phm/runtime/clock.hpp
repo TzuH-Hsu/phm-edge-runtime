@@ -10,6 +10,8 @@ namespace phm::runtime {
 
 using WallTime = std::chrono::sys_time<std::chrono::milliseconds>;  // UTC, ms
 
+// Keep the stateless interface's implicit copy operations for derived types.
+// NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
 class Clock {
  public:
   virtual ~Clock() = default;

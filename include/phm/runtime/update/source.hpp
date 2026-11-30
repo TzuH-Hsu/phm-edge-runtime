@@ -46,6 +46,8 @@ struct TargetAnswer {
 };
 
 // Supplied by the application. The library defines no server protocol.
+// Keep the stateless interface's implicit copy operations for derived types.
+// NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
 class Source {
  public:
   virtual ~Source() = default;

@@ -28,7 +28,7 @@ bool is_valid_address(std::string_view address) {
     return false;
   }
   if (address.starts_with('@')) {
-#if defined(__linux__)
+#ifdef __linux__
     return address.size() > 1 && address.size() <= address_capacity;
 #else
     return false;
@@ -57,7 +57,7 @@ Expected<std::unique_ptr<NotifySocket>> NotifySocket::open(
   // Allocate the owner before opening the descriptor.
   auto notifier =
       std::unique_ptr<NotifySocket>{new NotifySocket{-1, std::move(address), watchdog_period}};
-#if defined(__linux__)
+#ifdef __linux__
   notifier->fd_ = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 #else
   notifier->fd_ = ::socket(AF_UNIX, SOCK_DGRAM, 0);
@@ -65,7 +65,8 @@ Expected<std::unique_ptr<NotifySocket>> NotifySocket::open(
   if (notifier->fd_ < 0) {
     return socket_error("socket", errno);
   }
-#if !defined(__linux__)
+#ifndef __linux__
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg) - POSIX fcntl.
   if (::fcntl(notifier->fd_, F_SETFD, FD_CLOEXEC) < 0) {
     return socket_error("fcntl", errno);
   }
@@ -89,22 +90,24 @@ Expected<Done> NotifySocket::notify(std::string_view message) {
   }
   const auto size = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + address_.size() +
                                            (abstract ? 0 : 1));
-#if defined(__APPLE__)
+#ifdef __APPLE__
   endpoint.sun_len = static_cast<unsigned char>(size);
 #endif
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   const auto* address = reinterpret_cast<const sockaddr*>(&endpoint);
-  ssize_t sent = 0;
-  do {
-    sent = ::sendto(fd_, message.data(), message.size(), MSG_DONTWAIT, address, size);
-  } while (sent < 0 && errno == EINTR);
-  if (sent < 0) {
-    return socket_error("sendto", errno);
+  while (true) {
+    const auto sent = ::sendto(fd_, message.data(), message.size(), MSG_DONTWAIT, address, size);
+    if (sent < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return socket_error("sendto", errno);
+    }
+    if (static_cast<std::size_t>(sent) != message.size()) {
+      return make_error(Errc::io_failed, "incomplete notification datagram");
+    }
+    return Done{};
   }
-  if (static_cast<std::size_t>(sent) != message.size()) {
-    return make_error(Errc::io_failed, "incomplete notification datagram");
-  }
-  return Done{};
 }
 
 std::optional<std::chrono::microseconds> NotifySocket::watchdog_period() const { return period_; }

@@ -12,6 +12,8 @@
 namespace phm::runtime::update {
 
 // The systemd notification protocol, seen from the supervisor.
+// Keep the stateless interface's implicit copy operations for derived types.
+// NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
 class ServiceNotifier {
  public:
   virtual ~ServiceNotifier() = default;

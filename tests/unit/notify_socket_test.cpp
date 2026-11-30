@@ -54,7 +54,7 @@ class ReceiveSocket : public ::testing::Test {
     }
     const auto size = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + address.size() +
                                              (abstract ? 0 : 1));
-#if defined(__APPLE__)
+#ifdef __APPLE__
     endpoint.sun_len = static_cast<unsigned char>(size);
 #endif
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -70,21 +70,24 @@ class ReceiveSocket : public ::testing::Test {
     EXPECT_EQ(std::string_view(bytes.data(), static_cast<std::size_t>(size)), message);
   }
 
+  [[nodiscard]] const std::string& path() const { return path_; }
+
+ private:
   std::filesystem::path directory_;
   std::string path_;
   int fd_ = -1;
 };
 
 TEST_F(ReceiveSocket, SendsOneExactDatagram) {
-  ASSERT_NO_FATAL_FAILURE(bind_to(path_));
-  auto result = NotifySocket::open(path_, 60s);
+  ASSERT_NO_FATAL_FAILURE(bind_to(path()));
+  auto result = NotifySocket::open(path(), 60s);
   ASSERT_TRUE(result);
   EXPECT_EQ(result.value()->watchdog_period(), 60s);
   ASSERT_TRUE(result.value()->notify("READY=1"));
   expect_message("READY=1");
 }
 
-#if defined(__linux__)
+#ifdef __linux__
 TEST_F(ReceiveSocket, SupportsAbstractDatagramAddress) {
   const auto address = "@phm-test-" + std::to_string(::getpid());
   ASSERT_NO_FATAL_FAILURE(bind_to(address));
@@ -97,7 +100,7 @@ TEST_F(ReceiveSocket, SupportsAbstractDatagramAddress) {
 #endif
 
 TEST_F(ReceiveSocket, ReportsUnboundAddressOnSend) {
-  auto result = NotifySocket::open(path_, std::nullopt);
+  auto result = NotifySocket::open(path(), std::nullopt);
   ASSERT_TRUE(result);
   const auto sent = result.value()->notify("WATCHDOG=1");
   ASSERT_FALSE(sent);

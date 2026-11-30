@@ -7,6 +7,8 @@
 namespace phm::runtime::update {
 
 // Supplies health probe snapshots for use by the update runtime.
+// Keep the stateless interface's implicit copy operations for derived types.
+// NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
 class HealthCheck {
  public:
   virtual ~HealthCheck() = default;

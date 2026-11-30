@@ -14,6 +14,8 @@ bool parse_part(std::string_view text, std::uint32_t& value) {
   }
   const auto* end =
       text.data() + text.size();  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+  // The end pointer bounds the input; from_chars does not require a terminator.
+  // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
   const auto result = std::from_chars(text.data(), end, value);
   return result.ec == std::errc{} && result.ptr == end;
 }

@@ -19,7 +19,7 @@ int parse_decimal(std::string_view text) {
     if (digit < '0' || digit > '9') {
       return -1;
     }
-    value = value * 10 + (digit - '0');
+    value = (value * 10) + (digit - '0');
   }
   return value;
 }
@@ -40,12 +40,17 @@ std::string format_wall_time(WallTime time) {
   const year_month_day date{midnight};
   const hh_mm_ss clock{time - midnight};
   std::array<char, timestamp_size + 1> buffer{};
-  std::snprintf(buffer.data(), buffer.size(), "%04d-%02u-%02uT%02d:%02d:%02d.%03dZ",
-                static_cast<int>(date.year()), static_cast<unsigned>(date.month()),
-                static_cast<unsigned>(date.day()), static_cast<int>(clock.hours().count()),
-                static_cast<int>(clock.minutes().count()),
-                static_cast<int>(clock.seconds().count()),
-                static_cast<int>(clock.subseconds().count()));
+  // Fixed format and bounded fields keep the timestamp independent of the locale.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+  const int written = std::snprintf(
+      buffer.data(), buffer.size(), "%04d-%02u-%02uT%02d:%02d:%02d.%03dZ",
+      static_cast<int>(date.year()), static_cast<unsigned>(date.month()),
+      static_cast<unsigned>(date.day()), static_cast<int>(clock.hours().count()),
+      static_cast<int>(clock.minutes().count()), static_cast<int>(clock.seconds().count()),
+      static_cast<int>(clock.subseconds().count()));
+  if (written != static_cast<int>(timestamp_size)) {
+    return {};
+  }
   return std::string{buffer.data(), timestamp_size};
 }
 

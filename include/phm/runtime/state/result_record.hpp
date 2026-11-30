@@ -18,6 +18,8 @@ struct ResultRecord {
   Version version;
   ResultCode code = ResultCode::applied;
   std::optional<std::string> detail;  // "frozen" for rolled_back, otherwise empty
+  // Explicit default supports partial aggregate initialization.
+  // NOLINTNEXTLINE(readability-redundant-member-init)
   WallTime at{};
 
   friend bool operator==(const ResultRecord&, const ResultRecord&) = default;

@@ -11,6 +11,8 @@
 namespace phm::runtime::update {
 
 // Switches, restores and removes versions of an update channel.
+// Keep the stateless interface's implicit copy operations for derived types.
+// NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
 class Channel {
  public:
   virtual ~Channel() = default;

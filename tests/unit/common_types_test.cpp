@@ -7,6 +7,7 @@
 #include <limits>
 #include <set>
 #include <string_view>
+#include <tuple>
 
 #include "phm/runtime/channel_kind.hpp"
 #include "phm/runtime/clock.hpp"
@@ -21,8 +22,9 @@ namespace {
 TEST(Version, AcceptsThreeCanonicalUnsignedParts) {
   const auto low = Version::parse("1.9.0");
   const auto high = Version::parse("1.10.0");
-  ASSERT_TRUE(low);
-  ASSERT_TRUE(high);
+  if (!low || !high) {
+    FAIL() << "expected canonical version strings to parse";
+  }
   EXPECT_LT(*low, *high);
   EXPECT_LT(*high, (Version{2, 0, 0}));
   EXPECT_LT(*high, (Version{1, 10, 1}));
@@ -64,15 +66,16 @@ TEST(ResultCode, RoundTripsEveryWireName) {
   };
   std::set<std::string_view> names;
   for (const auto& [code, name] : entries) {
-    EXPECT_EQ(to_string(code), name);
-    EXPECT_TRUE(names.insert(to_string(code)).second);
-    EXPECT_EQ(parse_result_code(name), code);
-    EXPECT_EQ(is_final(code), code != applied);
+    const auto encoded = to_string(code);
+    names.insert(encoded);
+    EXPECT_EQ((std::tuple{encoded, parse_result_code(name), is_final(code)}),
+              (std::tuple{std::string_view{name}, std::optional{code}, code != applied}));
   }
+  EXPECT_EQ(names.size(), entries.size());
   EXPECT_FALSE(parse_result_code("rolled_back_frozen"));
 }
 
-TEST(CommonTypes, ExposesChannelAndErrorNames) {
+TEST(ChannelKind, RoundTripsTheWireNames) {
   for (const auto& [kind, name] :
        {std::pair{ChannelKind::image, "image"}, std::pair{ChannelKind::application, "application"},
         std::pair{ChannelKind::model, "model"}}) {
@@ -80,6 +83,9 @@ TEST(CommonTypes, ExposesChannelAndErrorNames) {
     EXPECT_EQ(parse_channel_kind(name), kind);
   }
   EXPECT_FALSE(parse_channel_kind("app"));
+}
+
+TEST(Error, CarriesTheCodeAndDiagnostic) {
   const Expected<Done> failed = make_error(Errc::io_failed, "read failed");
   ASSERT_FALSE(failed);
   EXPECT_EQ(failed.error().code, Errc::io_failed);
@@ -94,8 +100,13 @@ TEST(WallTime, RoundTripsStrictUtcMilliseconds) {
   EXPECT_EQ(parse_wall_time("2026-01-01T00:05:00.000Z"), WallTime{milliseconds{1767225900000}});
   EXPECT_EQ(format_wall_time(WallTime{milliseconds{-1}}), "1969-12-31T23:59:59.999Z");
   const auto leap_day = parse_wall_time("2024-02-29T23:59:59.123Z");
-  ASSERT_TRUE(leap_day);
+  if (!leap_day) {
+    FAIL() << "expected leap day to parse";
+  }
   EXPECT_EQ(format_wall_time(*leap_day), "2024-02-29T23:59:59.123Z");
+}
+
+TEST(WallTime, RejectsInvalidTimestampSyntaxAndDates) {
   for (const auto text :
        {"2026-01-01T00:05:00Z", "2026-01-01T08:05:00.000+08:00", "2026-02-29T00:05:00.000Z",
         "2026-01-01T24:00:00.000Z", "2026-01-01T00:60:00.000Z", "2026-01-01T00:00:60.000Z",

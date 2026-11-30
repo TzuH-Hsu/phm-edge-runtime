@@ -225,7 +225,11 @@ Expected<std::string> read_config(const std::filesystem::path& path) {
   if (path.native().find('\0') != std::filesystem::path::string_type::npos) {
     return make_error(Errc::io_failed, "cannot open update configuration");
   }
-  const auto close_file = [](std::FILE* file) { std::fclose(file); };
+  const auto close_file = [](std::FILE* file) {
+    // Read errors have already been checked before closing this read-only stream.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+    static_cast<void>(std::fclose(file));
+  };
   const std::unique_ptr<std::FILE, decltype(close_file)> input{std::fopen(path.c_str(), "rb"),
                                                                close_file};
   if (!input) {

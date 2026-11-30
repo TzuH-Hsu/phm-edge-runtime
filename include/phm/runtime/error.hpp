@@ -28,6 +28,8 @@ enum class Errc : std::uint8_t {
 
 struct Error {
   Errc code;
+  // Explicit default supports partial aggregate initialization.
+  // NOLINTNEXTLINE(readability-redundant-member-init)
   std::string message{};  // for logs; wording not stable
 };
 
@@ -38,7 +40,7 @@ using Expected = Result<T, Error>;
 struct Done {};
 
 [[nodiscard]] inline Unexpected<Error> make_error(Errc code, std::string message) {
-  return Unexpected<Error>{Error{code, std::move(message)}};
+  return Unexpected<Error>{Error{.code = code, .message = std::move(message)}};
 }
 
 }  // namespace phm::runtime

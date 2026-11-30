@@ -31,7 +31,7 @@ class FakeClock final : public Clock {
  private:
   mutable std::mutex mutex_;
   WallTime wall_;
-  std::chrono::steady_clock::time_point steady_{};
+  std::chrono::steady_clock::time_point steady_;
 };
 
 }  // namespace phm::runtime::test

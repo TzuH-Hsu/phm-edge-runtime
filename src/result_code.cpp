@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <optional>
 #include <string_view>
 #include <type_traits>
@@ -38,11 +39,11 @@ std::string_view to_string(ResultCode code) {
 }
 
 std::optional<ResultCode> parse_result_code(std::string_view text) {
-  const auto found = std::ranges::find(names, text);
-  if (found == names.end()) {
+  const auto index = std::ranges::distance(names.begin(), std::ranges::find(names, text));
+  if (index == std::ssize(names)) {
     return std::nullopt;
   }
-  return static_cast<ResultCode>(found - names.begin());
+  return static_cast<ResultCode>(index);
 }
 
 bool is_final(ResultCode code) { return code != ResultCode::applied; }
