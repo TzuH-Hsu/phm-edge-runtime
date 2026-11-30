@@ -309,6 +309,8 @@ TEST_F(ManifestChecksTest, ModelPathsMustAlreadyBeNormalFormAndCannotShadowMetad
 
 using PayloadFile = std::unique_ptr<FILE, int (*)(FILE*)>;
 
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_F(ManifestChecksTest, VerifiesTheBorrowedCandidateBeforePublication) {
   const auto bytes = fixture("model-valid.json").dump();
   const auto accepted =
