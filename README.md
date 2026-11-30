@@ -49,6 +49,7 @@ There is no published package yet; these steps build from source, from a fresh c
 | Ninja | CI installs the pinned version | [`scripts/tool-pins.yocto`](scripts/tool-pins.yocto) |
 | clang-format, clang-tidy | LLVM 22; CI uses the runner image's `clang-format-22` and `clang-tidy-22`, and `make lint-cpp` fails in CI on any other release | [`Makefile`](Makefile) (`LLVM_VERSION`) |
 | SQLite 3 | The system's development package (headers and library) | `find_package(SQLite3)` in [`CMakeLists.txt`](CMakeLists.txt) |
+| OpenSSL | 3.0 or later, development package with libcrypto and the OpenSSL 3 CLI for tests | `find_package(OpenSSL)` in [`CMakeLists.txt`](CMakeLists.txt) |
 | nlohmann/json | 3.12.0 or later compatible version | [`cmake/Dependencies.cmake`](cmake/Dependencies.cmake) |
 | GoogleTest | Exact pinned version, fetched by the first configure | [`cmake/Dependencies.cmake`](cmake/Dependencies.cmake) |
 | markdownlint-cli2, yamllint, lychee, actionlint, gitleaks | CI installs the pinned versions | [`scripts/install-ci-tools.sh`](scripts/install-ci-tools.sh) |
@@ -71,15 +72,16 @@ Install the tools, then run `make setup`.
 macOS (the compiler, Python and SQLite come with the Xcode Command Line Tools):
 
 ```bash
-brew install cmake ninja llvm yamllint lychee actionlint gitleaks syft node
+brew install cmake ninja llvm yamllint lychee actionlint gitleaks syft node openssl@3
 npm install -g markdownlint-cli2
 export PATH="$(brew --prefix llvm)/bin:$PATH"
+export OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
 ```
 
 Linux x86_64 (Ubuntu 26.04, as in CI). Install Node.js 22 or later first, for example with nvm, so that `npm install -g` needs no `sudo`:
 
 ```bash
-sudo apt-get update && sudo apt-get install -y build-essential curl unzip pipx clang-format-22 clang-tidy-22 libsqlite3-dev
+sudo apt-get update && sudo apt-get install -y build-essential curl unzip pipx clang-format-22 clang-tidy-22 libsqlite3-dev libssl-dev openssl
 ALLOW_LOCAL_INSTALL=1 make ci-tools
 export PATH="$HOME/.local/bin:$PATH"
 ```
