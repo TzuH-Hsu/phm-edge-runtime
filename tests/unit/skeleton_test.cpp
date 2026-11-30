@@ -14,6 +14,9 @@
 #include <phm/runtime/runtime.hpp>
 #include <phm/runtime/service/validation.hpp>
 #include <phm/runtime/state/result_record.hpp>
+#include <phm/runtime/state/resume.hpp>
+#include <phm/runtime/state/state_document.hpp>
+#include <phm/runtime/state/state_store.hpp>
 #include <phm/runtime/update/channel.hpp>
 #include <phm/runtime/update/command_source.hpp>
 #include <phm/runtime/update/health_check.hpp>

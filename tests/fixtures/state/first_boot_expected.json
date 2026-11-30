@@ -1,0 +1,25 @@
+{
+  "format_version": 1,
+  "revision": 1,
+  "written_at": "2026-01-01T00:00:00.000Z",
+  "channels": {
+    "app": {"kind": "application", "state": "confirmed", "current": "1.3.0", "current_artifact_id": null,
+            "safe": "1.3.0", "safe_artifact_id": null, "target": null, "target_artifact_id": null,
+            "trial_started_at": null, "applied_at": null, "failure_count": 0, "boot_health_passed": false, "version_floor": "1.3.0"},
+    "image": {"kind": "image", "state": "confirmed", "current": "4.0.0", "current_artifact_id": null,
+              "safe": "4.0.0", "safe_artifact_id": null, "target": null, "target_artifact_id": null,
+              "trial_started_at": null, "applied_at": null, "failure_count": 0, "boot_health_passed": false, "version_floor": "4.0.0",
+              "awaiting_boot_slot": null, "switching_revision": null, "switching_reported_at": null,
+              "new_slot_revision": null, "new_slot_acknowledged_at": null,
+              "new_slot_ack_awaiting_sync": false, "timed_out_mark_pending": false},
+    "model": {"kind": "model", "state": "confirmed", "current": null, "current_artifact_id": null,
+              "safe": null, "safe_artifact_id": null, "target": null, "target_artifact_id": null,
+              "trial_started_at": null, "applied_at": null, "failure_count": 0, "boot_health_passed": false, "version_floor": null}
+  },
+  "unacknowledged_results": [],
+  "next_result_id": 1,
+  "acknowledged_result_id": 0,
+  "blocklist": [],
+  "health": {"healthy": null, "unmet": [], "recovery_attempts": 0},
+  "last_all_safe": {"app": "1.3.0", "image": "4.0.0", "model": null}
+}

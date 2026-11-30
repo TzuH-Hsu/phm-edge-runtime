@@ -57,3 +57,22 @@ cmake/                 compiler warnings, sanitizers, test dependencies
 - Components: the disk-backed queue, `phm::runtime::queue::DiskQueue` ([`disk-queue.md`](disk-queue.md)).
 - Every SQL statement in `src/` names its columns; `scripts/check-sql.py`, run by `make check`, fails otherwise.
 - Every source file starts with `SPDX-License-Identifier: Apache-2.0`.
+
+## Update state
+
+`phm::runtime::state::StateStore` takes the state path, shipped versions path
+and channel definitions from update settings. The state directory must exist.
+The store holds an exclusive lock while it opens or updates the file. It syncs
+the temporary file before renaming it over the committed file, then syncs the
+parent directory. Readers can read the committed file directly.
+
+The [state fixture](../tests/fixtures/state/state_v1.json) shows the public
+UTF-8 JSON format. Readers accept later format versions and preserve unknown
+top-level and channel members on rewrite. The
+[shipped versions fixture](../tests/fixtures/state/shipped_versions.json)
+shows how to declare a shipped version or an empty channel for initialisation.
+
+`plan_resume` maps a saved record to a recovery action. An image switch with
+any saved boot marker field delegates resolution to the image handler. With
+all marker fields absent or null, the handler re-verifies the staged bundle
+before retrying installation.
