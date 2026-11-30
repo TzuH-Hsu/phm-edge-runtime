@@ -159,6 +159,9 @@ struct DeviceHealth {
   std::vector<std::string> unmet;  // condition names, e.g. "plausible_outputs"
   std::uint32_t recovery_attempts = 0;
   UnknownMembers unknown;
+  // Empty until a judged check accepts a producer counter.
+  // NOLINTNEXTLINE(readability-redundant-member-init) - preserve partial aggregate initialization.
+  std::optional<std::uint64_t> last_observed_queue_write_failures_total{};
 
   friend bool operator==(const DeviceHealth&, const DeviceHealth&) = default;
 };

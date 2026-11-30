@@ -14,6 +14,10 @@ add_library(phm_edge_runtime STATIC
   clock.cpp
   config/settings.cpp
   error.cpp
+  health/health_monitor.cpp
+  health/probe_data.cpp
+  health/probe_file.cpp
+  health/wall_time_json.cpp
   result_code.cpp
   service/validation.cpp
   state/file_ops.cpp

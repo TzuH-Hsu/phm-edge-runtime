@@ -60,3 +60,13 @@ foreach(test_name state_document_test state_store_test state_resume_test)
 endforeach()
 target_include_directories(state_store_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(state_resume_test PRIVATE nlohmann_json::nlohmann_json)
+
+foreach(test_name probe_data_test probe_file_test health_monitor_test)
+  phm_runtime_add_unit_test(${test_name}
+    SOURCES unit/${test_name}.cpp
+    LIBS phm_edge_runtime::phm_edge_runtime
+  )
+  target_include_directories(${test_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_definitions(${test_name} PRIVATE
+    PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+endforeach()

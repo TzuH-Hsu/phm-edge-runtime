@@ -103,7 +103,7 @@ TEST(UpdateInterfaces, ApplicationCanComposeItsOwnImplementations) {
   const auto probe = health.read_probe();
   ASSERT_TRUE(probe);
   EXPECT_EQ(probe.value().format_version, 1);
-  EXPECT_EQ(format_wall_time(probe.value().written_at), "2026-01-01T00:10:00.000Z");
+  EXPECT_EQ(probe.value().written_at, parse_wall_time("2026-01-01T00:10:00.000Z"));
   EXPECT_EQ(fake_channel.calls(), (std::vector<std::string_view>{"switch_to", "running_version"}));
 }
 

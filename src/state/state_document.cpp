@@ -146,6 +146,8 @@ void health_fields(Record& record, Field& field) {
   field("healthy", record.healthy);
   field("unmet", record.unmet);
   field("recovery_attempts", record.recovery_attempts);
+  field("last_observed_queue_write_failures_total",
+        record.last_observed_queue_write_failures_total);
 }
 
 template <typename Record, typename Field>

@@ -99,3 +99,8 @@ two additive image-only records. Missing or null records remain absent.
   and the result reason. It is independent of the forward boot marker. The
   image handler supplies and verifies the boot evidence and resolves the
   intent before normal image recovery proceeds.
+
+## Health checks
+
+The [health probe file contract](probe-file.md) defines the application snapshot
+and the evidence used by health checks.
