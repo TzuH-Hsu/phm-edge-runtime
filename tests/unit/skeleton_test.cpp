@@ -6,6 +6,12 @@
 #include <phm/runtime/channel_kind.hpp>
 #include <phm/runtime/clock.hpp>
 #include <phm/runtime/config/settings.hpp>
+#include <phm/runtime/download/backoff.hpp>
+#include <phm/runtime/download/downloader.hpp>
+#include <phm/runtime/download/http_transport.hpp>
+#include <phm/runtime/download/poller.hpp>
+#include <phm/runtime/download/registration.hpp>
+#include <phm/runtime/download/staging.hpp>
 #include <phm/runtime/error.hpp>
 #include <phm/runtime/health/probe_data.hpp>
 #include <phm/runtime/queue/disk_queue.hpp>

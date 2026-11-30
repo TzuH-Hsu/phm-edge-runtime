@@ -13,6 +13,15 @@ add_library(phm_edge_runtime STATIC
   channel_kind.cpp
   clock.cpp
   config/settings.cpp
+  download/backoff.cpp
+  download/curl_transport.cpp
+  download/downloader.cpp
+  download/poller.cpp
+  download/registration.cpp
+  download/staging.cpp
+  download/staging_fs.cpp
+  download/terminal.cpp
+  download/transfer.cpp
   error.cpp
   result_code.cpp
   service/validation.cpp
@@ -44,7 +53,7 @@ target_compile_features(phm_edge_runtime PUBLIC cxx_std_20)
 target_link_libraries(phm_edge_runtime
   PUBLIC Threads::Threads
   # JSON is header-only and private to the library build.
-  PRIVATE ${PHM_RUNTIME_SQLITE_TARGET} OpenSSL::Crypto "$<BUILD_LOCAL_INTERFACE:nlohmann_json::nlohmann_json>"
+  PRIVATE ${PHM_RUNTIME_SQLITE_TARGET} OpenSSL::Crypto CURL::libcurl "$<BUILD_LOCAL_INTERFACE:nlohmann_json::nlohmann_json>"
 )
 phm_runtime_set_warnings(phm_edge_runtime)
 
