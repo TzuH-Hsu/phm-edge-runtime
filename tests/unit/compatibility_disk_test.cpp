@@ -20,7 +20,7 @@ constexpr Version kImage{.major = 4};
 constexpr std::string_view kFixtures = PHM_RUNTIME_FIXTURE_DIR "/compat";
 
 class CompatibilityDisk : public ::testing::Test {
- public:
+ protected:
   void SetUp() override {
     auto pattern = (fs::temp_directory_path() / "compatibility-XXXXXX").string();
     ASSERT_NE(::mkdtemp(pattern.data()), nullptr);
@@ -37,7 +37,6 @@ class CompatibilityDisk : public ::testing::Test {
     }
   }
 
- protected:
   void install(std::string_view name, std::string_view version, std::string_view fixture) const {
     const auto target = fs::path{"versions"} / version;
     const auto directory = root_ / name / target;
