@@ -37,6 +37,7 @@ enum class SignatureFailure : std::uint8_t {
   bad_certificate,     // the signing certificate has no single usable Subject CN, or its
                        // keyUsage extension is present without digitalSignature
   wrong_role,          // installed manifest signer is for a different release layer
+  wrong_release_kind,  // installed manifest has a missing or mismatched signed channel
 };
 
 struct SignatureRejection {
@@ -110,7 +111,7 @@ class SignatureVerifier final : public SignatureCheck {
                                     std::span<const std::byte> signature_der) const override;
 
   // Reverify original manifest bytes from an installed version directory and
-  // require the signer role for the app or model layer before compatibility
+  // match the signed channel and signer role to the layer before compatibility
   // checks. The caller resolves the version and owns activation and reporting.
   [[nodiscard]] VerifyResult verify_installed(const std::filesystem::path& version_dir,
                                               ChannelKind kind) const;

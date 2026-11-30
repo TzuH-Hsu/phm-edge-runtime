@@ -305,5 +305,22 @@ TEST_F(SignatureVerifierTest, RetainedVersionGateRejectsRevokedOnlyVersionAndWro
   EXPECT_FALSE(verifier.value()->verify_installed(retained, ChannelKind::image));
 }
 
+TEST_F(SignatureVerifierTest, RetainedVersionGateChecksSignedReleaseKind) {
+  const auto retained = directory() / "versions" / "2.2.0";
+  std::filesystem::create_directories(retained);
+  std::ofstream(retained / "manifest.json") << read_fixture("manifest.json");
+  std::ofstream(retained / "manifest.json.sig", std::ios::binary) << read_fixture("sig-app.der");
+  const auto verifier = open();
+  ASSERT_TRUE(verifier);
+  const auto mismatched = verifier.value()->verify_installed(retained, ChannelKind::application);
+  ASSERT_FALSE(mismatched);
+  EXPECT_EQ(mismatched.error().reason, SignatureFailure::wrong_release_kind);
+
+  std::ofstream(retained / "manifest.json") << read_fixture("manifest-app.json");
+  std::ofstream(retained / "manifest.json.sig", std::ios::binary)
+      << read_fixture("sig-app-manifest.der");
+  EXPECT_TRUE(verifier.value()->verify_installed(retained, ChannelKind::application));
+}
+
 }  // namespace
 }  // namespace phm::runtime::verify

@@ -14,6 +14,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -462,6 +463,25 @@ VerifyResult read_signer_info(X509& signer) {
                     .serial_hex = serial_text.get()};
 }
 
+bool matches_release_kind(std::string_view content, std::string_view kind) {
+  if (content.find('\0') != std::string_view::npos) {
+    return false;
+  }
+  using Json = nlohmann::json;
+  bool seen_channel = false;
+  bool duplicate_channel = false;
+  const auto observe_channel = [&](int depth, Json::parse_event_t event, Json& value) {
+    if (depth == 1 && event == Json::parse_event_t::key && value == "channel") {
+      duplicate_channel = seen_channel;
+      seen_channel = true;
+    }
+    return true;
+  };
+  const auto manifest = Json::parse(content, observe_channel, false);
+  const auto channel = manifest.find("channel");
+  return !duplicate_channel && channel != manifest.end() && *channel == kind;
+}
+
 }  // namespace
 
 struct SignatureVerifier::Impl {
@@ -563,8 +583,16 @@ VerifyResult SignatureVerifier::verify_installed(const fs::path& version_dir,
                        std::as_bytes(std::span(signature.value())));
   const std::string_view role =
       kind == ChannelKind::application ? "phm-release-app" : "phm-release-model";
-  if (result && result.value().channel != role) {
+  if (!result) {
+    return result;
+  }
+  if (result.value().channel != role) {
     return reject(SignatureFailure::wrong_role, "signer role does not match retained release kind");
+  }
+  const std::string_view release_kind = kind == ChannelKind::application ? "app" : "model";
+  if (!matches_release_kind(content.value(), release_kind)) {
+    return reject(SignatureFailure::wrong_release_kind,
+                  "signed channel does not match retained release kind");
   }
   return result;
 }

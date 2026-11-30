@@ -147,14 +147,16 @@ cat > manifest.json <<'JSON'
 }
 JSON
 sed 's/"2\.2\.0"/"2.2.1"/' manifest.json > manifest-tampered.json
+printf '%s\n' '{"channel":"app","version":"2.2.0"}' > manifest-app.json
 
-sign() {  # $1 = signer name, $2 = output file
-  "$OPENSSL" cms -sign -binary -md sha256 -in manifest.json -signer "$1.pem" -inkey "$1.key" \
+sign() {  # $1 = signer name, $2 = output file, $3 = optional manifest file
+  "$OPENSSL" cms -sign -binary -md sha256 -in "${3:-manifest.json}" -signer "$1.pem" -inkey "$1.key" \
     -outform DER -out "$2"
 }
 sign signer-a       sig-root-a.der
 sign signer-b       sig-root-b.der
 sign signer-app     sig-app.der
+sign signer-app     sig-app-manifest.der manifest-app.json
 sign signer-x       sig-unrelated.der
 sign signer-revoked sig-revoked.der
 sign signer-collision sig-serial-collision.der

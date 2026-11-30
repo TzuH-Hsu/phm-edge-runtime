@@ -91,10 +91,10 @@ After slot and link recovery, reuse one verifier for the boot and activation
 decisions. `verify` returns the raw signer Subject CN for the manifest
 checker to compare with the release kind. `verify_installed` reads the
 original `manifest.json` and `manifest.json.sig` from a retained version
-directory and enforces the application or model signer role. Check current and
-retained versions before selecting a trusted, compatible combination. Report
-`rejected_signature` and disable an installed layer when none of its versions
-pass the trust gate.
+directory and matches its signed channel and signer role to the layer. Check
+current and retained versions before selecting a trusted, compatible
+combination. Report `rejected_signature` and disable an installed layer when
+none of its versions pass the trust gate.
 
 The signature tests generate their own trust roots, signers, CRLs and detached
 signatures using the OpenSSL 3 CLI. To select a specific executable, configure
