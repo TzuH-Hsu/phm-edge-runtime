@@ -21,8 +21,8 @@ struct ChannelSettings {
   friend bool operator==(const ChannelSettings&, const ChannelSettings&) = default;
 };
 
-// One member per key of the update domain; the member name is the key without
-// "update.". Plain data: the loader fills it, tests may build it directly.
+// Plain data loaded from the update domain and provisioning.server_url.
+// Tests may also construct it directly.
 struct UpdateSettings {
   std::vector<ChannelSettings> channels;
   std::vector<std::string> source_command;
@@ -54,12 +54,14 @@ struct UpdateSettings {
   std::string application_unit;
   std::string model_reload_signal;
   std::filesystem::path rescue_log_file;
+  std::string server_url{};          // provisioning.server_url, an HTTPS origin
+  std::string download_base_path{};  // update.download_base_path, a URL directory path
 
   friend bool operator==(const UpdateSettings&, const UpdateSettings&) = default;
 };
 
-// Reads the "update" object of the device configuration file (JSON with
-// comments). Every key is required; there are no built-in values.
+// Reads the update settings and provisioning.server_url from the device
+// configuration file (JSON with comments). Every setting is required.
 [[nodiscard]] Expected<UpdateSettings> load_update_settings(
     const std::filesystem::path& config_file);
 

@@ -14,7 +14,8 @@ namespace phm::runtime::update {
 
 // Decodes the answer read from the source command's standard output.
 // Errors: parse_failed (not JSON, wrong types, a bad version, a missing
-// required member, two targets for one channel).
+// required member, two targets for one channel), or edge_not_active for the
+// dedicated {"error":"edge_not_active"} response.
 [[nodiscard]] Expected<TargetAnswer> decode_target_answer(std::string_view json);
 
 }  // namespace phm::runtime::update
