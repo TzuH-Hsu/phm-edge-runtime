@@ -1,0 +1,203 @@
+[
+  {
+    "record": {
+      "kind": "model",
+      "state": "downloading",
+      "current": "2.0.0",
+      "target": "2.1.0"
+    },
+    "action": "resume_download",
+    "after": {
+      "state": "downloading",
+      "current": "2.0.0",
+      "failure_count": 0
+    }
+  },
+  {
+    "record": {
+      "kind": "model",
+      "state": "verifying",
+      "current": "2.0.0",
+      "target": "2.1.0"
+    },
+    "action": "verify_again",
+    "after": {
+      "state": "verifying",
+      "current": "2.0.0",
+      "failure_count": 0
+    }
+  },
+  {
+    "record": {
+      "kind": "application",
+      "state": "switching",
+      "current": "1.3.0",
+      "target": "1.4.0",
+      "current_artifact_id": "art-current",
+      "target_artifact_id": "art-target",
+      "applied_at": "2026-01-01T00:01:00.000Z",
+      "trial_started_at": "2026-01-01T00:00:00.000Z",
+      "safe": "1.2.0",
+      "version_floor": "1.4.0",
+      "safe_artifact_id": "art-safe"
+    },
+    "action": "finish_switch",
+    "after": {
+      "state": "trial",
+      "current": "1.4.0",
+      "failure_count": 1,
+      "current_artifact_id": "art-target",
+      "target": null,
+      "target_artifact_id": null,
+      "trial_started_at": null,
+      "applied_at": null
+    }
+  },
+  {
+    "record": {
+      "kind": "model",
+      "state": "switching",
+      "current": "1.3.0",
+      "target": "1.4.0",
+      "current_artifact_id": "art-current",
+      "target_artifact_id": "art-target",
+      "applied_at": "2026-01-01T00:01:00.000Z",
+      "trial_started_at": "2026-01-01T00:00:00.000Z",
+      "safe": "1.2.0",
+      "version_floor": "1.4.0",
+      "safe_artifact_id": "art-safe",
+      "failure_count": 4294967295
+    },
+    "action": "finish_switch",
+    "after": {
+      "state": "trial",
+      "current": "1.4.0",
+      "failure_count": 4294967295,
+      "current_artifact_id": "art-target",
+      "target": null,
+      "target_artifact_id": null,
+      "trial_started_at": null,
+      "applied_at": null
+    }
+  },
+  {
+    "record": {
+      "kind": "image",
+      "state": "switching",
+      "current": "4.0.0",
+      "target": "4.1.0",
+      "awaiting_boot_slot": "rootfs.1",
+      "awaiting_boot_id": "boot-1",
+      "awaiting_marked_at": "2026-01-01T00:01:00.000Z"
+    },
+    "action": "resolve_image_boot",
+    "after": {
+      "state": "switching",
+      "current": "4.0.0",
+      "failure_count": 0
+    }
+  },
+  {
+    "record": {
+      "kind": "image",
+      "state": "switching",
+      "current": "4.0.0",
+      "target": "4.1.0",
+      "awaiting_boot_slot": "rootfs.1"
+    },
+    "action": "resolve_image_boot",
+    "after": {
+      "state": "switching",
+      "current": "4.0.0",
+      "failure_count": 0
+    }
+  },
+  {
+    "record": {
+      "kind": "image",
+      "state": "switching",
+      "current": "4.0.0",
+      "target": "4.1.0",
+      "awaiting_boot_id": "boot-1"
+    },
+    "action": "resolve_image_boot",
+    "after": {
+      "state": "switching",
+      "current": "4.0.0",
+      "failure_count": 0
+    }
+  },
+  {
+    "record": {
+      "kind": "image",
+      "state": "switching",
+      "current": "4.0.0",
+      "target": "4.1.0",
+      "awaiting_marked_at": "2026-01-01T00:01:00.000Z"
+    },
+    "action": "resolve_image_boot",
+    "after": {
+      "state": "switching",
+      "current": "4.0.0",
+      "failure_count": 0
+    }
+  },
+  {
+    "record": {
+      "kind": "image",
+      "state": "switching",
+      "current": "4.0.0",
+      "target": "4.1.0"
+    },
+    "action": "image_install_interrupted",
+    "after": {
+      "state": "switching",
+      "current": "4.0.0",
+      "failure_count": 0
+    }
+  },
+  {
+    "record": {
+      "kind": "image",
+      "state": "switching",
+      "current": "4.0.0",
+      "target": "4.1.0",
+      "awaiting_boot_slot": null,
+      "awaiting_boot_id": null,
+      "awaiting_marked_at": null
+    },
+    "action": "image_install_interrupted",
+    "after": {
+      "state": "switching",
+      "current": "4.0.0",
+      "failure_count": 0
+    }
+  },
+  {
+    "record": {
+      "kind": "model",
+      "state": "trial",
+      "current": "2.1.0",
+      "failure_count": 1
+    },
+    "action": "continue_trial",
+    "after": {
+      "state": "trial",
+      "current": "2.1.0",
+      "failure_count": 1
+    }
+  },
+  {
+    "record": {
+      "kind": "model",
+      "state": "confirmed",
+      "current": "2.1.0"
+    },
+    "action": "none",
+    "after": {
+      "state": "confirmed",
+      "current": "2.1.0",
+      "failure_count": 0
+    }
+  }
+]

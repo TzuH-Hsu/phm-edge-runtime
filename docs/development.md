@@ -57,3 +57,45 @@ cmake/                 compiler warnings, sanitizers, test dependencies
 - Components: the disk-backed queue, `phm::runtime::queue::DiskQueue` ([`disk-queue.md`](disk-queue.md)).
 - Every SQL statement in `src/` names its columns; `scripts/check-sql.py`, run by `make check`, fails otherwise.
 - Every source file starts with `SPDX-License-Identifier: Apache-2.0`.
+
+## Update state
+
+`phm::runtime::state::StateStore` takes the state path, shipped versions path
+and channel definitions from update settings. The state directory must exist.
+The store holds an exclusive lock while it opens or updates the file. It syncs
+the temporary file before renaming it over the committed file, then syncs the
+parent directory. Readers can read the committed file directly.
+
+The [state fixture](../tests/fixtures/state/state_v1.json) shows the public
+UTF-8 JSON format. Readers accept later format versions and preserve unknown
+top-level, channel and `health` members by JSON value on rewrite. Known fields
+take precedence. Update the existing `health` record inside
+`StateStore::update` to preserve unrelated members under the store lock. The
+[shipped versions fixture](../tests/fixtures/state/shipped_versions.json)
+shows how to declare a shipped version or an empty channel for initialisation.
+
+`plan_resume` maps a saved record to a recovery action. An image switch with
+any saved boot marker field delegates resolution to the image handler. With
+all marker fields absent or null, the handler re-verifies the staged bundle
+before retrying installation.
+
+The [image trial fixture](../tests/fixtures/state/state_image_trial.json) shows
+two additive image-only records. Missing or null records remain absent.
+
+- `image_attempt` identifies the target by channel, artifact ID, version,
+  switching revision and source kernel boot UUID. It retains the original
+  and target slots and an optional JSON object for evidence supplied by the
+  boot chain. Its ordered trial boot ranges use inclusive committed revisions.
+  The first range starts at the trial-entry revision. Each later range records
+  a verified boot of the same target slot. Record new phase revisions using
+  the current revision plus one inside the locked `StateStore::update` callback
+  that commits the corresponding phase.
+- The attempt holds the accepted switching send and trial ACK, the ACK's
+  clock-sync state, the first matching synced observation when needed, and
+  the pending timeout mark. A legacy timing scalar does not establish an
+  attempt or authorize rollback.
+- `image_rollback_intent` retains the outgoing image identity and slot, the
+  destination safe image identity and slot, the initiating kernel boot UUID,
+  and the result reason. It is independent of the forward boot marker. The
+  image handler supplies and verifies the boot evidence and resolves the
+  intent before normal image recovery proceeds.
