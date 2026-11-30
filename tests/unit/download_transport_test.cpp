@@ -177,6 +177,11 @@ class DownloadTlsTest : public ::testing::Test {
                                           SSL_FILETYPE_PEM),
               1);
     ASSERT_EQ(SSL_CTX_load_verify_locations(context_.get(), fixture("ca.pem").c_str(), nullptr), 1);
+    // OpenSSL requires a session context when resuming authenticated sessions.
+    constexpr std::array<unsigned char, 1> kSessionContext{1};
+    ASSERT_EQ(SSL_CTX_set_session_id_context(context_.get(), kSessionContext.data(),
+                                             kSessionContext.size()),
+              1);
     SSL_CTX_set_verify(context_.get(), SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
     auto pattern =
         (std::filesystem::temp_directory_path() / "runtime-download-tls-XXXXXX").string();
@@ -425,7 +430,7 @@ TEST_F(DownloadTlsTest, DistinguishesIdentityDenialFromAnOrdinaryForbiddenRespon
   const auto other = client.value()->get({.url = "/api/edge/v1/files/a"}, sink, head, progress, {});
   ASSERT_FALSE(other);
   EXPECT_EQ(other.error().code, Errc::network_failed);
-  EXPECT_EQ(heads, 2U);
+  EXPECT_EQ(heads, 2U) << other.error().message;
   EXPECT_TRUE(sink.body().empty());
 }
 
