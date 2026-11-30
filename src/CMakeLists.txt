@@ -10,6 +10,16 @@
 # (cmake/phm_edge_runtimeConfig.cmake).
 
 add_library(phm_edge_runtime STATIC
+  channel_kind.cpp
+  clock.cpp
+  config/settings.cpp
+  error.cpp
+  result_code.cpp
+  service/validation.cpp
+  update/command_source.cpp
+  update/service_notifier.cpp
+  update/source_json.cpp
+  version.cpp
   queue/disk_queue.cpp
   queue/schema.cpp
 )
@@ -24,7 +34,8 @@ target_include_directories(phm_edge_runtime
 target_compile_features(phm_edge_runtime PUBLIC cxx_std_20)
 target_link_libraries(phm_edge_runtime
   PUBLIC Threads::Threads
-  PRIVATE ${PHM_RUNTIME_SQLITE_TARGET}
+  # JSON is header-only and private to the library build.
+  PRIVATE ${PHM_RUNTIME_SQLITE_TARGET} "$<BUILD_LOCAL_INTERFACE:nlohmann_json::nlohmann_json>"
 )
 phm_runtime_set_warnings(phm_edge_runtime)
 
@@ -34,6 +45,8 @@ phm_runtime_set_warnings(phm_edge_runtime)
 # phm_edge_runtime::phm_edge_runtime. The project's warning flags stay out of
 # the exported target: they are for this repository's own build.
 install(TARGETS phm_edge_runtime EXPORT phm_edge_runtime_targets)
+install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/NOTICE"
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/phm_edge_runtime")
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/" TYPE INCLUDE)
 install(EXPORT phm_edge_runtime_targets
   FILE phm_edge_runtimeTargets.cmake

@@ -1,0 +1,7 @@
+{"targets": [{"channel": "model", "artifact_id": "art-0043", "name": "example-model", "version": "2.2.0",
+  "manifest_url": "https://updates.example.com/a/43/manifest.json",
+  "signature_url": "https://updates.example.com/a/43/manifest.json.sig"},
+  {"channel": "image", "artifact_id": "art-0050", "name": "example-image", "version": "4.1.0",
+  "bundle_url": "https://updates.example.com/a/50/bundle.raucb"}],
+ "frozen": [{"channel": "app", "artifact_id": "art-0031", "version": "1.3.0"}],
+ "timed_out_images": ["4.0.0"], "acknowledged_result_id": 7, "server_note": "ignored"}

@@ -1,0 +1,4 @@
+{"targets": [
+  {"channel": "app", "artifact_id": "art-0032", "name": "example-app", "version": "1.4.0"},
+  {"channel": "app", "artifact_id": "art-0033", "name": "example-app", "version": "1.5.0"}
+]}
