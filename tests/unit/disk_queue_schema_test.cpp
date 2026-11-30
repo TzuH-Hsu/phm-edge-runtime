@@ -5,6 +5,7 @@
 #include <sqlite3.h>
 
 #include <filesystem>
+#include <memory>
 #include <phm/runtime/queue/disk_queue.hpp>
 #include <string>
 #include <vector>
@@ -50,6 +51,8 @@ TEST(DiskQueueSchema, OpenRejectsWhenWriterCannotEnableWal) {
   EXPECT_NE(open_queue(dir.database()), nullptr);
 }
 
+// Apple's system SQLite does not support process-global auto extensions.
+#ifdef __APPLE__
 TEST(DiskQueueSchema, DurabilityConfigurationFailsWhenSynchronousCannotBeSet) {
   const TempDir dir;
   const RawConnection raw(dir.database());
@@ -63,6 +66,48 @@ TEST(DiskQueueSchema, DurabilityConfigurationFailsWhenSynchronousCannotBeSet) {
   EXPECT_EQ(detail::configure_connection(raw.get()), SQLITE_OK);
   EXPECT_EQ(raw.query_text("PRAGMA synchronous"), "2");
 }
+
+#else
+int reject_full_synchronous(sqlite3* db, char** /*error_message*/,
+                            const sqlite3_api_routines* /*api*/) {
+  return sqlite3_set_authorizer(
+      db,
+      [](void* /*context*/, int action, const char* pragma, const char* value,
+         const char* /*database*/, const char* /*trigger*/) {
+        if (action == SQLITE_PRAGMA && pragma != nullptr && value != nullptr &&
+            sqlite3_stricmp(pragma, "synchronous") == 0 && sqlite3_stricmp(value, "FULL") == 0) {
+          return SQLITE_DENY;
+        }
+        return SQLITE_OK;
+      },
+      nullptr);
+}
+
+TEST(DiskQueueSchema, OpenRejectsWhenWriterCannotSetSynchronousFull) {
+  const TempDir dir;
+  {
+    // SQLite's auto-extension API takes a generic pointer to a typed entry point.
+    using ExtensionEntry = void();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    const auto entry = reinterpret_cast<ExtensionEntry*>(reject_full_synchronous);
+    ASSERT_EQ(sqlite3_auto_extension(entry), SQLITE_OK);
+    const std::unique_ptr<ExtensionEntry, decltype(&sqlite3_cancel_auto_extension)> registration{
+        entry, sqlite3_cancel_auto_extension};
+
+    const auto result = DiskQueue::open(dir.database(), kSpan);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, QueueErrc::open_failed);
+    EXPECT_EQ(result.error().sqlite_code, SQLITE_AUTH);
+  }
+
+  const RawConnection raw(dir.database());
+  EXPECT_EQ(raw.query_text("PRAGMA journal_mode"), "wal");
+  // The writer must reject FULL before applying the schema or opening the reader.
+  EXPECT_EQ(raw.query_text("PRAGMA user_version"), "0");
+  EXPECT_NE(open_queue(dir.database()), nullptr);
+}
+
+#endif
 
 TEST(DiskQueueSchema, ReopenRecoversItemsInOrderAndTheDropRecord) {
   const TempDir dir;
