@@ -53,7 +53,7 @@ There is no published package yet; these steps build from source, from a fresh c
 | markdownlint-cli2, yamllint, lychee, actionlint, gitleaks | CI installs the pinned versions | [`scripts/install-ci-tools.sh`](scripts/install-ci-tools.sh) |
 | syft | CI installs the pinned version | [`scripts/tool-pins.extra`](scripts/tool-pins.extra) |
 | Node.js | 22 or later (markdownlint-cli2 needs it); CI uses the current LTS | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
-| Python | 3; CI uses the runner image's | Runner image |
+| Python | 3.11 or later | Defaults to `python3`. Select another interpreter with `PYTHON`, for example `make check PYTHON=python3.12`. |
 
 ### 2. Get the source
 
@@ -67,10 +67,10 @@ The repository has no submodules.
 
 Install the tools, then run `make setup`.
 
-macOS (the compiler, Python and SQLite come with the Xcode Command Line Tools):
+macOS (the compiler and SQLite come with the Xcode Command Line Tools). Install Python 3.11 or later separately.
 
 ```bash
-brew install cmake ninja llvm yamllint lychee actionlint gitleaks syft node
+brew install cmake ninja llvm yamllint lychee actionlint gitleaks syft node python
 npm install -g markdownlint-cli2
 export PATH="$(brew --prefix llvm)/bin:$PATH"
 ```
