@@ -145,6 +145,20 @@ Expected<CheckOutcome> check_paths(const Manifest& manifest, const CheckContext&
   return check_part_paths(paths, context.files_dir);
 }
 
+Expected<CheckOutcome> check_payload_metadata(const Manifest& manifest,
+                                              const CheckContext& context) {
+  auto paths = check_paths(manifest, context);
+  if (!paths || paths.value().status != CheckStatus::passed ||
+      context.kind != ChannelKind::application) {
+    return paths;
+  }
+  auto modes = check_file_modes(manifest);
+  if (modes.is_final()) {
+    return modes;
+  }
+  return check_entrypoint(manifest);
+}
+
 }  // namespace
 
 CheckOutcome CheckOutcome::pass() { return {}; }
@@ -221,7 +235,7 @@ Expected<PreDownloadResult> ManifestChecker::check_before_download(
   auto outcome =
       check_version(manifest.value().version, manifest.value().min_upgrade_from, context);
   if (outcome && outcome.value().status == CheckStatus::passed) {
-    outcome = check_paths(manifest.value(), context);
+    outcome = check_payload_metadata(manifest.value(), context);
   }
   if (!outcome) {
     return Unexpected<Error>{outcome.error()};

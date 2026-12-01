@@ -77,7 +77,7 @@ phm_runtime_set_warnings(signature_verifier_test)
 gtest_discover_tests(signature_verifier_test DISCOVERY_MODE PRE_TEST
   PROPERTIES FIXTURES_REQUIRED signature_data)
 
-foreach(test_name manifest_parse_test manifest_checks_test)
+foreach(test_name manifest_parse_test manifest_checks_test file_mode_checks_test)
   phm_runtime_add_unit_test(${test_name}
     SOURCES unit/${test_name}.cpp
     LIBS phm_edge_runtime::phm_edge_runtime nlohmann_json::nlohmann_json

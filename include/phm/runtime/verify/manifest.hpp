@@ -82,8 +82,7 @@ struct BundleManifest {
 // invalid_argument for a channel kind without a directory manifest.
 [[nodiscard]] Expected<Manifest> parse_manifest(std::string_view json, ChannelKind kind);
 
-// The normalised form of a listed path, or empty when the path is not acceptable
-// (see "Paths" below). Used for listed paths and for entrypoint (#74).
+// The normalised form of a listed path, or empty when the path is not acceptable.
 [[nodiscard]] std::optional<std::string> normalise_listed_path(std::string_view path);
 
 }  // namespace phm::runtime::verify

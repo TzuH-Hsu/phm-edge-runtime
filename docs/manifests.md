@@ -23,13 +23,18 @@ Recognized numeric fields require JSON integers. Readers ignore unknown members.
 | `runtime_contract` | Inclusive supported range `{"min": 2, "max": 3}`. Both limits are positive 32-bit integers and `min` is at most `max`. |
 | `feature_set_version` | Nonempty array of supported positive 32-bit integers. |
 | `min_os_version` | Minimum compatible operating-system version. |
-| `entrypoint` | Normal-form POSIX relative path to the executable in `files`. |
+| `files[].mode` | Required JSON string. Use `"0644"` for a non-executable file or `"0755"` for an executable file. |
+| `entrypoint` | Required JSON string. A normal-form POSIX relative path matching a normalized `files[].path` with mode `"0755"`. |
 
-The parser retains `entrypoint` and `files[].mode` as optional raw values
-for the application checks tracked in #74. That gate requires each `mode`
-to be the string `"0644"` or `"0755"` and verifies that `entrypoint` names
-a listed file with mode `"0755"`. Production downloads require those checks
-to pass before fetching application payloads.
+The entrypoint must be nonempty and contain no NUL byte. It cannot start
+with `/`, and each slash-separated component must be nonempty and different
+from `.` and `..`. For example, `bin/run` can match a listed path of
+`./bin/run`. Entrypoints such as `./bin/run`, `bin/./run`, `bin//run` and
+`bin/run/` are rejected.
+
+After the version and listed-path checks pass, the verifier checks the modes
+in file order and then the entrypoint. A failure returns `rejected_manifest`
+with the offending field identified and prevents any payload requests.
 
 See the [application manifest fixture](../tests/fixtures/manifest/application-valid.json)
 for an example.

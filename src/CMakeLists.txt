@@ -32,6 +32,7 @@ add_library(phm_edge_runtime STATIC
   update/command_source.cpp
   update/service_notifier.cpp
   update/source_json.cpp
+  verify/file_mode_checks.cpp
   verify/manifest.cpp
   verify/manifest_checks.cpp
   verify/policy_file.cpp
