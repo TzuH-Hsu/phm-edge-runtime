@@ -96,6 +96,50 @@ failures are operational errors. The whole-directory check shares these
 verification rules for existing payloads. The caller owns publication,
 compatibility checks after payload verification, result recording and cleanup.
 
+## Compatibility matrix
+
+`compat::check_compatibility` takes the running image version, the optional
+application declaration, and the installed model declarations. For each model
+in input order it checks the application's inclusive `runtime_contract`
+range and membership in its `feature_set_version` list, in that order. It
+then compares the application's required `min_os_version` with the running image
+numerically, allowing equality. With no installed application the report is
+compatible and there is no application to start. An installed application
+still needs a compatible image when no models are installed.
+
+The report lists every failed field with the configured channel name, the
+accepted value, and the declared value. Model checks use the signed
+`model.version`, top-level `runtime_contract`, and nested
+`input.feature_contract.feature_set_version` as parsed by the manifest parser.
+
+`compat::read_active_input` reads each directory channel's
+`current -> versions/<version>` link and the `manifest.json` in that version
+directory. Only an absent `current` link omits the channel. The reader requires
+the exact relative target and disallows symlinks below the configured root
+apart from `current`. The signed layer and version must agree with the
+configured kind and link. A missing version directory or manifest returns
+`not_found`. An unsupported model schema retains the parser's
+`unsupported_format` error. The reader uses the same parser as verification.
+When retained versions require re-verification, the caller uses
+`SignatureVerifier::verify_installed` on each selected version directory with
+a verifier opened against the persisted trust policy. This checks the
+manifest signature, signer role, and signed layer before compatibility is
+evaluated. A trust error blocks startup or activation.
+
+For directory update verification, the caller reads the other channels and
+overlays the verified candidate after the payload hashes pass. The replaced
+channel's installed declaration can be unreadable. An incompatible report
+blocks the switch and records `rejected_incompatible` with null detail and no
+blocklist entry. The caller logs each failed field separately. Operational
+errors also block the switch and are logged as errors.
+
+The production supervisor must use the actual booted image version and gate
+startup and resumed downloads after switch recovery, trial reboot handling,
+and any new-image signature recheck. After rollback, the caller must recheck
+the matrix before starting the application. A missing image version or failed
+manifest read blocks startup. Recovery checks retained combinations and keeps
+the application stopped until a compatible combination is verified.
+
 ## Image bundle
 
 After RAUC verifies an image bundle, compare its signed `[update]`

@@ -86,3 +86,12 @@ foreach(test_name manifest_parse_test manifest_checks_test)
   target_compile_definitions(${test_name} PRIVATE
     PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
+
+foreach(test_name compatibility_test compatibility_disk_test)
+  phm_runtime_add_unit_test(${test_name}
+    SOURCES unit/${test_name}.cpp
+    LIBS phm_edge_runtime::phm_edge_runtime
+  )
+endforeach()
+target_compile_definitions(compatibility_disk_test PRIVATE
+  PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
