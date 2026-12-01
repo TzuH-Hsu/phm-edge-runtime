@@ -286,11 +286,14 @@ TEST_F(ManifestChecksTest, ApplicationPathsReserveInstalledAndPartialPaths) {
   }
 
   manifest.at("files").at(0).at("path") = "sub/item";
+  manifest.at("entrypoint") = "sub/item";
   manifest.at("files").at(1).at("path") = "sub.part/item";
   EXPECT_EQ(check(app_checker, manifest, application(files)).status, CheckStatus::passed);
   manifest.at("files").at(0).at("path") = "sub";
+  manifest.at("entrypoint") = "sub";
   EXPECT_EQ(check(app_checker, manifest, application(files)).code, ResultCode::rejected_manifest);
   manifest.at("files").at(0).at("path") = "sub.part/item";
+  manifest.at("entrypoint") = "sub.part/item";
   manifest.at("files").at(1).at("path") = "sub";
   EXPECT_EQ(check(app_checker, manifest, application(files)).code, ResultCode::rejected_manifest);
 }

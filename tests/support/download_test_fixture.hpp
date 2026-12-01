@@ -155,9 +155,10 @@ class DownloadTest : public ::testing::Test {
     options_.state_file = root_ / "state.json";
     options_.shipped_versions_file = root_ / "shipped.json";
     options_.channels = {{.name = "model", .kind = ChannelKind::model, .root_dir = root_},
+                         {.name = "app", .kind = ChannelKind::application, .root_dir = root_},
                          {.name = "image", .kind = ChannelKind::image, .root_dir = std::nullopt}};
     write_text(options_.shipped_versions_file,
-               R"({"format_version":1,"channels":{"model":"2.1.0","image":null}})");
+               R"({"format_version":1,"channels":{"model":"2.1.0","app":"1.3.0","image":null}})");
     ASSERT_NO_FATAL_FAILURE(registration("active"));
     auto endpoint = DownloadEndpoint::create(kOrigin, kTree);
     ASSERT_TRUE(endpoint);

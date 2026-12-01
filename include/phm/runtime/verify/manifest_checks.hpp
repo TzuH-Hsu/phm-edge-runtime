@@ -9,6 +9,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include "phm/runtime/channel_kind.hpp"
 #include "phm/runtime/error.hpp"
@@ -34,7 +35,7 @@ struct CheckOutcome {
   CheckStatus status = CheckStatus::passed;
   std::optional<ResultCode> code;  // set exactly when status == rejected
   std::string path{};              // redownload: the normalised listed path to fetch again;
-                                   // rejected: the offending listed path, when there is one
+                                   // rejected: the offending path or entrypoint, if present
   std::string message{};           // for logs; wording not stable
 
   // NOLINTEND(misc-non-private-member-variables-in-classes,readability-redundant-member-init)
@@ -108,5 +109,22 @@ class ManifestChecker {
   std::reference_wrapper<const SignatureCheck> signatures_;
   std::string image_compatible_;
 };
+
+// The accepted application file mode strings.
+inline constexpr std::string_view kModeRegular = "0644";
+inline constexpr std::string_view kModeExecutable = "0755";
+
+// Check application file modes in manifest order. The first rejection retains
+// the file's original path. Model manifests pass.
+[[nodiscard]] CheckOutcome check_file_modes(const Manifest& manifest);
+
+// Require a normal-form POSIX relative entrypoint that matches a normalized
+// listed path with executable mode. Rejections retain the original entrypoint
+// text, if present. Model manifests pass.
+[[nodiscard]] CheckOutcome check_entrypoint(const Manifest& manifest);
+
+// Return the exact permission bits for a valid JSON mode string.
+[[nodiscard]] std::optional<std::filesystem::perms> parse_file_mode(
+    const std::optional<RawField>& mode);
 
 }  // namespace phm::runtime::verify
