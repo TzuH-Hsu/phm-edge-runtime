@@ -1,4 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
+include(FetchContent)
+
+find_package(nlohmann_json 3.12.0 QUIET)
+if(NOT nlohmann_json_FOUND)
+  set(JSON_Install OFF)
+  set(JSON_SystemInclude ON)
+  FetchContent_Declare(
+    nlohmann_json
+    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+    URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+    DOWNLOAD_EXTRACT_TIMESTAMP ON
+  )
+  FetchContent_MakeAvailable(nlohmann_json)
+endif()
+
+if(NOT BUILD_TESTING)
+  return()
+endif()
+
 # Third-party dependencies of the test build.
 #
 # GoogleTest is a test-only dependency: it is not linked into the library and
@@ -7,7 +26,6 @@
 # archive is downloaded and verified against the hash below. A sanitized build
 # always builds GoogleTest from source, so the test framework is instrumented
 # like the code under test.
-include(FetchContent)
 
 if(PHM_RUNTIME_SANITIZE)
   set(FETCHCONTENT_TRY_FIND_PACKAGE_MODE NEVER)

@@ -49,6 +49,7 @@ There is no published package yet; these steps build from source, from a fresh c
 | Ninja | CI installs the pinned version | [`scripts/tool-pins.yocto`](scripts/tool-pins.yocto) |
 | clang-format, clang-tidy | LLVM 22; CI uses the runner image's `clang-format-22` and `clang-tidy-22`, and `make lint-cpp` fails in CI on any other release | [`Makefile`](Makefile) (`LLVM_VERSION`) |
 | SQLite 3 | The system's development package (headers and library) | `find_package(SQLite3)` in [`CMakeLists.txt`](CMakeLists.txt) |
+| nlohmann/json | 3.12.0 or later compatible version | [`cmake/Dependencies.cmake`](cmake/Dependencies.cmake) |
 | GoogleTest | Exact pinned version, fetched by the first configure | [`cmake/Dependencies.cmake`](cmake/Dependencies.cmake) |
 | markdownlint-cli2, yamllint, lychee, actionlint, gitleaks | CI installs the pinned versions | [`scripts/install-ci-tools.sh`](scripts/install-ci-tools.sh) |
 | syft | CI installs the pinned version | [`scripts/tool-pins.extra`](scripts/tool-pins.extra) |
@@ -99,7 +100,7 @@ make setup
 make build
 ```
 
-Configures the `dev` preset and builds the library and the tests in `build/dev`; the first configure downloads GoogleTest and checks its SHA-256.
+Configures the `dev` preset and builds the library and the tests in `build/dev`; the first configure fetches GoogleTest and nlohmann/json if the required packages are unavailable locally and verifies the archives against their pinned SHA-256 hashes.
 
 ### 5. Run the tests
 

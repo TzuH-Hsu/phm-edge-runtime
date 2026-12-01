@@ -3,8 +3,23 @@
 // warnings and checked by clang-tidy on its own.
 #include <gtest/gtest.h>
 
+#include <phm/runtime/channel_kind.hpp>
+#include <phm/runtime/clock.hpp>
+#include <phm/runtime/config/settings.hpp>
+#include <phm/runtime/error.hpp>
+#include <phm/runtime/health/probe_data.hpp>
 #include <phm/runtime/queue/disk_queue.hpp>
 #include <phm/runtime/result.hpp>
+#include <phm/runtime/result_code.hpp>
 #include <phm/runtime/runtime.hpp>
+#include <phm/runtime/service/validation.hpp>
+#include <phm/runtime/state/result_record.hpp>
+#include <phm/runtime/update/channel.hpp>
+#include <phm/runtime/update/command_source.hpp>
+#include <phm/runtime/update/health_check.hpp>
+#include <phm/runtime/update/service_notifier.hpp>
+#include <phm/runtime/update/source.hpp>
+#include <phm/runtime/update/source_json.hpp>
+#include <phm/runtime/version.hpp>
 
 TEST(Skeleton, PublicHeadersCompile) { SUCCEED(); }
