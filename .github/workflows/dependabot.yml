@@ -9,6 +9,7 @@ name: Dependabot
 #   patch, and minor at 1.0 or later   -> approve as the App, enable auto-merge
 #   anything else, or anything unclear -> comment, add the hold labels, leave open
 #   major of a production dependency   -> also open or update a tracking issue
+#   a GitHub Actions update            -> not run at all; a maintainer merges it
 #
 # The merge still waits for the ruleset: the required checks, the approval and
 # resolved threads. Nothing is ever closed.
@@ -26,6 +27,16 @@ name: Dependabot
 # - `pull_request`, never `pull_request_target`. Any push to a Dependabot PR
 #   withdraws the earlier approval; only Dependabot's own push is evaluated
 #   and can be approved, never a human's fix-up commit.
+# - Never for a GitHub Actions update. A `pull_request` run loads this file
+#   from the pull request, and such an update rewrites its `uses:` lines: the
+#   updated create-github-app-token, github-script or fetch-metadata would run
+#   with the App's key or token before anything is evaluated. The guard is an
+#   expression on the job, evaluated by GitHub, because every step runs in an
+#   action the same update may replace; Dependabot rewrites only `uses:`.
+# - Known limit: a maintainer's push withdraws the approval and auto-merge in
+#   this job, which starts within seconds; if that push's required checks
+#   finish first, auto-merge can still merge it. Make the `policy` job a
+#   required check to close that gap (a skipped job counts as passed).
 # - The token is scoped to this repository and to the permissions below.
 # - Every run first withdraws the policy's earlier approval and the auto-merge
 #   it enabled, so a run that fails part-way never leaves a stale approval.
@@ -51,8 +62,12 @@ jobs:
     # Every push to a Dependabot PR runs the reset, including a maintainer's
     # fix-up commit: that head was never evaluated, so the policy's earlier
     # approval and auto-merge must go. Only Dependabot's own pushes go on to a
-    # new decision (gate() in the script checks the actor).
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    # new decision (gate() in the script checks the actor). GitHub Actions
+    # updates are left out entirely (see Safety above); they are never
+    # approved, so there is nothing to withdraw.
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]'
+      && !startsWith(github.head_ref, 'dependabot/github_actions/')
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:

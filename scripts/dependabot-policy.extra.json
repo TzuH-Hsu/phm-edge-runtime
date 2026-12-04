@@ -1,7 +1,5 @@
 {
   "hold": [],
-  "holdLabels": [
-    "status:needs-decision"
-  ],
+  "holdLabels": [],
   "issueLabels": []
 }

@@ -23,6 +23,10 @@
 //   maintainer changed                           -> hold
 //   matches an adopter hold rule                 -> hold
 //
+// The workflow does not run for GitHub Actions updates at all (it would run
+// the updated actions with the App's key); the action rules above stay as a
+// second line for a branch name the workflow's guard does not recognise.
+//
 // `auto` approves the pull request as the App and enables squash auto-merge
 // pinned to the head commit; the ruleset still decides when it merges.
 // Every run first withdraws what an earlier run granted (reset()), so a run

@@ -45,7 +45,7 @@ Files every adopter owns. They always differ and are never copied from the templ
 | .github/PROJECT_FIELDS.md project specifics | Personal-account Type-label section, Owner/assignee row, rule 5 |
 | docs/adr/README.md index | Lists only the ADRs this repo has (no ADR-0004/0005/0006 rows) |
 | docs/setup/ content | See "Kit files with local changes" below — largely rewritten for this repo's own bootstrap history |
-| scripts/dependabot-policy.extra.json | This repository's Dependabot hold rules and hold label |
+| scripts/dependabot-policy.extra.json | This repository's Dependabot hold rules |
 
 ## Template files not taken
 

@@ -10,15 +10,19 @@
 | minor, previous version 1.0 or later | approved by the App, squash auto-merge enabled |
 | minor below 1.0 of a non-development dependency | held |
 | major of a production dependency | held, and a tracking issue `Upgrade <dependency> to <major>.x` is opened or updated |
-| major of a development dependency or a GitHub Action | held |
+| major of a development dependency | held |
 | a security fix that needs a major | held |
-| a third-party GitHub Action (owner other than `actions`, `github`, `dependabot`), any update | held |
+| a GitHub Action, any update | not evaluated: the workflow does not run, and a maintainer reviews and merges it (below) |
 | maintainers changed, a field missing or unknown, anything else | held |
 | matches a hold rule in `scripts/dependabot-policy.extra.json` | held |
 
 A grouped pull request is automatic only when every dependency in it is. "Held" means: auto-merge is turned off if an earlier run enabled it, the policy comment on the pull request says why, and your hold labels are added. **The workflow never closes a pull request.** Auto-merge still waits for your ruleset — required checks, approvals, resolved threads — and is pinned to the head commit it approved. If every requirement is already met when the policy approves (the checks finished first, or the job was rerun), GitHub does not accept auto-merge, so the policy squash-merges at once, pinned to the same head.
 
 Every run starts by withdrawing what an earlier run granted: the policy's own approval is dismissed and the auto-merge it enabled is turned off, using `GITHUB_TOKEN`, before the App token or the metadata is even requested. A run that then fails — a malformed `.extra.json`, a failed token or metadata step, a cancelled job, deleted secrets — leaves the new head waiting for a human. This matters when your ruleset keeps approvals across pushes ("dismiss stale approvals" off): without it, an approval given to an old head would carry over to a new one. Auto-merge a human enabled is left alone. A push by anyone other than Dependabot — a maintainer's fix-up commit — also withdraws the policy's approval and is never approved by it; merge such a pull request yourself.
+
+GitHub Actions updates are never evaluated. The workflow runs from the pull request's own copy of `.github/workflows/dependabot.yml`, and an Actions update rewrites the `uses:` lines in it, so the updated `create-github-app-token`, `github-script` or `fetch-metadata` would run with the App's key before the update is judged. The job is skipped for branches under `dependabot/github_actions/` by an expression GitHub evaluates; no action takes part. Dependabot's `cooldown` (7 days for actions in the template) still applies; review those pull requests yourself.
+
+One gap remains: a maintainer's push withdraws the approval and auto-merge within seconds, but if that push's required checks finish first, auto-merge can merge it. To close it, add the `policy` check to the required status checks of your ruleset; for a pull request the job skips, GitHub counts the skipped job as passed.
 
 Security fixes are recognised through `dependabot/fetch-metadata`'s alert lookup, which needs the App token. A security patch or minor follows the normal rules, so it merges as fast as your checks allow.
 

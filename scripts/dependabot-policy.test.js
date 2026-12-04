@@ -431,6 +431,9 @@ test('the workflow keeps its safety properties', () => {
   assert.doesNotMatch(wf.split('steps:')[0], /github\.actor/, 'the job (and its reset) runs for every push to a Dependabot PR');
   assert.ok(wf.indexOf('gate({') > wf.indexOf('reset({') && wf.indexOf('gate({') < wf.indexOf('create-github-app-token'), 'gate() decides before the App token is minted');
   assert.doesNotMatch(wf, /\$ACTOR|github\.actor/, 'the actor decision lives in the tested script, not workflow shell');
+  const jobIf = wf.split('steps:')[0];
+  assert.match(jobIf, /&& !startsWith\(github\.head_ref, 'dependabot\/github_actions\/'\)/,
+    'the job never runs for a GitHub Actions update, which rewrites this workflow\'s uses: lines');
   assert.ok(wf.indexOf('reset({') > 0 && wf.indexOf('reset({') < wf.indexOf('create-github-app-token'), 'the reset step runs before the App token is minted');
 });
 
