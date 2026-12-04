@@ -51,7 +51,9 @@ TEST(DiskQueueSchema, OpenRejectsWhenWriterCannotEnableWal) {
   EXPECT_NE(open_queue(dir.database()), nullptr);
 }
 
-// Apple's system SQLite does not support process-global auto extensions.
+// Apple's system SQLite does not support process-global auto extensions, so on
+// Apple this checks configure_connection only; the DiskQueue::open path is
+// covered by the non-Apple test below.
 #ifdef __APPLE__
 TEST(DiskQueueSchema, DurabilityConfigurationFailsWhenSynchronousCannotBeSet) {
   const TempDir dir;
@@ -68,6 +70,8 @@ TEST(DiskQueueSchema, DurabilityConfigurationFailsWhenSynchronousCannotBeSet) {
 }
 
 #else
+// Registered with sqlite3_auto_extension, which is process-global: this assumes
+// no other connection is opened concurrently in the same test process.
 int reject_full_synchronous(sqlite3* db, char** /*error_message*/,
                             const sqlite3_api_routines* /*api*/) {
   return sqlite3_set_authorizer(

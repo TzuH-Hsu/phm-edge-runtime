@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <optional>
 #include <phm/runtime/queue/disk_queue.hpp>
 #include <span>
 #include <stop_token>
