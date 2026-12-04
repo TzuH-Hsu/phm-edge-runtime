@@ -75,3 +75,7 @@ labels:
   - name: area:ci
     color: 6f42c1
     description: CI workflows and automation
+
+  - name: status:needs-decision
+    color: d876e3
+    description: Waiting for a maintainer's decision; the Dependabot policy also holds updates with it

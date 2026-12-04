@@ -3,10 +3,10 @@
 # check-node-tests.sh — runs every scripts/*.test.js under plain node.
 #
 # The logic behind the event-driven workflows lives in scripts/*.js
-# (ADR-0008: issue-labeler.js, pr-lint.js); the workflows only call it. Each
-# module has a sibling *.test.js that exercises its pure functions and its
-# run() entry point with stubbed GitHub objects — node built-ins only, no
-# dependencies to install.
+# (ADR-0008: issue-labeler.js, pr-lint.js, dependabot-policy.js); the
+# workflows only call it. Each module has a sibling *.test.js that exercises
+# its pure functions and its run() entry point with stubbed GitHub objects —
+# node built-ins only, no dependencies to install.
 #
 # node is a dependency of `make check` for this one script, like
 # markdownlint-cli2 is for lint-docs; a missing node fails with an install
@@ -23,7 +23,8 @@ command -v node >/dev/null 2>&1 || { echo "install: node (e.g. brew install node
 # Every `require(... /scripts/<name>.js)` in a workflow must name a file that
 # is here, with its sibling test — an adopter who takes a thin-caller workflow
 # without its script gets a job that fails on every event while `make check`
-# stays green, and a handler without a test is outside ADR-0008.
+# stays green, and a handler without a test is outside ADR-0008. A name that
+# only starts with `.js` (a `scripts/<name>.json` data file) is not a script.
 missing=0
 for wf in .github/workflows/*.yml .github/workflows/*.yaml; do
   [ -f "$wf" ] || continue
@@ -40,7 +41,7 @@ for wf in .github/workflows/*.yml .github/workflows/*.yaml; do
       echo "OK: $wf requires $js (present, tested by ${js%.js}.test.js)"
     fi
   done <<EOF_JS
-$(grep -oE 'scripts/[A-Za-z0-9._-]+\.js' "$wf" | sort -u)
+$(grep -oE 'scripts/[A-Za-z0-9._-]+\.js[A-Za-z0-9]*' "$wf" | grep -E '\.js$' | sort -u)
 EOF_JS
 done
 if [ "$missing" -gt 0 ]; then

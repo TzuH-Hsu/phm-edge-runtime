@@ -22,6 +22,12 @@ updates:
       # only bias the run within a day and add config surface for no benefit.
       # `day:` is a weekly-only option and is deliberately omitted here.
       interval: monthly
+    # Wait a week before offering a new release: hijacked action tags are
+    # usually caught and pulled within days. github-actions reads only
+    # `default-days` (no semver-*-days). Security updates ignore cooldown.
+    # See docs/setup/dependabot.md.
+    cooldown:
+      default-days: 7
     commit-message:
       # Dependabot otherwise auto-detects `build(deps):`, which is outside the
       # Conventional Commit types CONTRIBUTING.md declares
@@ -54,8 +60,10 @@ updates:
     #   - your-username
     groups:
       actions:
-        patterns:
-          - "*"
+        # Majors stay out: a new action major can need a newer runner (a new
+        # node runtime) and gets its own pull request, which the Dependabot
+        # policy holds for a human.
+        update-types: [minor, patch]
     open-pull-requests-limit: 5
     # Adopters: add npm, python, go, etc. as needed
     # - package-ecosystem: npm
