@@ -1,0 +1,141 @@
+name: Dependabot
+
+# Applies the update policy to Dependabot pull requests. The policy lives in
+# scripts/dependabot-policy.js (ADR-0008) and reads the repository's own values
+# from scripts/dependabot-policy.extra.json; this file only mints a token,
+# reads the update metadata, checks out the default branch and calls it. The
+# script is tested by `make check` (scripts/check-node-tests.sh).
+#
+#   patch, and minor at 1.0 or later   -> approve as the App, enable auto-merge
+#   anything else, or anything unclear -> comment, add the hold labels, leave open
+#   major of a production dependency   -> also open or update a tracking issue
+#   a GitHub Actions update            -> not run at all; a maintainer merges it
+#
+# The merge still waits for the ruleset: the required checks, the approval and
+# resolved threads. Nothing is ever closed.
+#
+# Identity: a GitHub App, not GITHUB_TOKEN. A merge made with GITHUB_TOKEN
+# starts no new workflow run (no push CI on the merged commit, no
+# release-please update), and fetch-metadata can only look up security
+# advisories with an App token. The App's client ID and private key are
+# DEPENDABOT secrets (Settings -> Secrets and variables -> Dependabot):
+# workflows Dependabot triggers can read only those, and nothing else can.
+# Without them this workflow only withdraws approvals an earlier run gave.
+# Setup: docs/setup/dependabot.md.
+#
+# Safety:
+# - `pull_request`, never `pull_request_target`. Any push to a Dependabot PR
+#   withdraws the earlier approval; only Dependabot's own push is evaluated
+#   and can be approved, never a human's fix-up commit.
+# - Never for a GitHub Actions update. A `pull_request` run loads this file
+#   from the pull request, and such an update rewrites its `uses:` lines: the
+#   updated create-github-app-token, github-script or fetch-metadata would run
+#   with the App's key or token before anything is evaluated. The guard is an
+#   expression on the job, evaluated by GitHub, because every step runs in an
+#   action the same update may replace; Dependabot rewrites only `uses:`.
+# - Known limit: a maintainer's push withdraws the approval and auto-merge in
+#   this job, which starts within seconds; if that push's required checks
+#   finish first, auto-merge can still merge it. Make the `policy` job a
+#   required check to close that gap (a skipped job counts as passed).
+# - The token is scoped to this repository and to the permissions below.
+# - Every run first withdraws the policy's earlier approval and the auto-merge
+#   it enabled, so a run that fails part-way never leaves a stale approval.
+# - Only the default branch is checked out, and only to load the policy.
+#   Nothing from the pull request is checked out, installed or run, so the
+#   updated dependency's code never shares a job with the token.
+# - A hard-coded GitHub-hosted runner, never the adopter's runner variable: the
+#   job holds a token that can merge, and a self-hosted runner outlives the job
+#   (docs/setup/runners.md).
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    # Every push to a Dependabot PR runs the reset, including a maintainer's
+    # fix-up commit: that head was never evaluated, so the policy's earlier
+    # approval and auto-merge must go. Only Dependabot's own pushes go on to a
+    # new decision (gate() in the script checks the actor). GitHub Actions
+    # updates are left out entirely (see Safety above); they are never
+    # approved, so there is nothing to withdraw.
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]'
+      && !startsWith(github.head_ref, 'dependabot/github_actions/')
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read # checkout of the default branch
+      pull-requests: write # the reset step: withdraw an earlier policy approval and auto-merge
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      # First, with GITHUB_TOKEN and before anything that can fail: withdraw
+      # what an earlier run granted. If a later step fails, or the App
+      # credentials are gone, the new head waits for a human instead of
+      # merging on an approval given to an older one.
+      - name: Withdraw an earlier policy approval
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { reset } = require(`${process.env.GITHUB_WORKSPACE}/scripts/dependabot-policy.js`);
+            await reset({ github, context, core });
+
+      - name: Decide whether to evaluate this push
+        id: app
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          HAS_CLIENT_ID: ${{ secrets.DEPBOT_APP_CLIENT_ID != '' }}
+          HAS_KEY: ${{ secrets.DEPBOT_APP_PRIVATE_KEY != '' }}
+        with:
+          script: |
+            const { gate } = require(`${process.env.GITHUB_WORKSPACE}/scripts/dependabot-policy.js`);
+            gate({ context, core, hasClientId: process.env.HAS_CLIENT_ID, hasKey: process.env.HAS_KEY });
+
+      - name: Mint an App token for this repository
+        id: token
+        if: steps.app.outputs.present == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.DEPBOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPBOT_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write # merge
+          permission-pull-requests: write # approve, auto-merge, comment, label
+          permission-issues: write # tracking issue for a production major
+          permission-workflows: write # merge an update that changes .github/workflows/
+          permission-vulnerability-alerts: read # fetch-metadata alert-lookup
+
+      - name: Read the update metadata
+        id: meta
+        if: steps.app.outputs.present == 'true'
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ steps.token.outputs.token }}
+          alert-lookup: true
+
+      - name: Apply the update policy
+        if: steps.app.outputs.present == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          UPDATED_DEPENDENCIES: ${{ steps.meta.outputs.updated-dependencies-json }}
+          APP_SLUG: ${{ steps.token.outputs.app-slug }}
+        with:
+          github-token: ${{ steps.token.outputs.token }}
+          script: |
+            const { run } = require(`${process.env.GITHUB_WORKSPACE}/scripts/dependabot-policy.js`);
+            let updates;
+            try { updates = JSON.parse(process.env.UPDATED_DEPENDENCIES || ''); } catch { updates = null; }
+            const appLogin = process.env.APP_SLUG ? `${process.env.APP_SLUG}[bot]` : undefined;
+            await run({ github, context, core, updates, appLogin });
