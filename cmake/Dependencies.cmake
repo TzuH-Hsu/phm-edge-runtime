@@ -7,18 +7,32 @@
 # archive is downloaded and verified against the hash below. A sanitized build
 # always builds GoogleTest from source, so the test framework is instrumented
 # like the code under test.
+#
+# The version and the archive's sha256 are read from scripts/tool-pins.yocto,
+# the one place they are written: the weekly scripts/check-local-pins.sh
+# compares that row with the googletest recipe of the pinned Yocto release.
 include(FetchContent)
 
 if(PHM_RUNTIME_SANITIZE)
   set(FETCHCONTENT_TRY_FIND_PACKAGE_MODE NEVER)
 endif()
 
-set(PHM_RUNTIME_GTEST_VERSION 1.17.0)
+set(_phm_pins "${CMAKE_CURRENT_LIST_DIR}/../scripts/tool-pins.yocto")
+file(STRINGS "${_phm_pins}" _phm_gtest_row REGEX "^googletest[ \t]")
+if(NOT _phm_gtest_row MATCHES "^googletest[ \t]+([0-9][0-9.]*)[ \t]+[^ \t]+[ \t]+([0-9a-f]+)[ \t]*$")
+  message(FATAL_ERROR "${_phm_pins}: expected one row 'googletest <version> <recipe> <sha256>'")
+endif()
+set(PHM_RUNTIME_GTEST_VERSION ${CMAKE_MATCH_1})
+set(_phm_gtest_sha256 ${CMAKE_MATCH_2})
+string(LENGTH "${_phm_gtest_sha256}" _phm_gtest_sha256_length)
+if(NOT _phm_gtest_sha256_length EQUAL 64)
+  message(FATAL_ERROR "${_phm_pins}: the googletest sha256 must be 64 hex digits")
+endif()
 
 FetchContent_Declare(
   googletest
   URL https://github.com/google/googletest/releases/download/v${PHM_RUNTIME_GTEST_VERSION}/googletest-${PHM_RUNTIME_GTEST_VERSION}.tar.gz
-  URL_HASH SHA256=65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c
+  URL_HASH SHA256=${_phm_gtest_sha256}
   DOWNLOAD_EXTRACT_TIMESTAMP ON
   FIND_PACKAGE_ARGS ${PHM_RUNTIME_GTEST_VERSION} EXACT NAMES GTest
 )

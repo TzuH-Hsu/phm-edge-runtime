@@ -45,6 +45,7 @@ Files every adopter owns. They always differ and are never copied from the templ
 | .github/PROJECT_FIELDS.md project specifics | Personal-account Type-label section, Owner/assignee row, rule 5 |
 | docs/adr/README.md index | Lists only the ADRs this repo has (no ADR-0004/0005/0006 rows) |
 | docs/setup/ content | See "Kit files with local changes" below — largely rewritten for this repo's own bootstrap history |
+| scripts/dependabot-policy.extra.json | This repository's Dependabot hold rules |
 
 ## Template files not taken
 
@@ -124,8 +125,8 @@ Repo-only files under .github/, scripts/, skills/, docs/setup/, docs/adr/ and Ma
 | docs/template-drift.md | This inventory of deliberate differences from the template | #41 |
 | scripts/tool-pins.extra | Pins for CI tools this repository adds (syft), read by `make check-tool-versions` | #48 |
 | scripts/install-extra-tools.sh | Installs the tools pinned in `scripts/tool-pins.extra` and `scripts/tool-pins.yocto`, checksum verified; called by `make ci-tools` | #48, #81 |
-| scripts/tool-pins.yocto | CMake/Ninja pins and the Yocto release they follow (plus Ninja's zip sha256); a comparison the template's pin format cannot express | #81 |
-| scripts/check-local-pins.sh | Compares `scripts/tool-pins.yocto` with the recipes of the pinned Yocto release; run by `make check-tool-versions` | #81 |
+| scripts/tool-pins.yocto | CMake/Ninja pins and the Yocto release they follow (plus Ninja's zip sha256), and the GoogleTest version and archive sha256 that `cmake/Dependencies.cmake` reads; a comparison the template's pin format cannot express | #81, #121 |
+| scripts/check-local-pins.sh | Compares `scripts/tool-pins.yocto` with the recipes of the pinned Yocto release (openembedded-core, or another layer repository such as meta-openembedded); run by `make check-tool-versions` | #81, #121 |
 | Makefile: `setup`, `configure`, `build`, `test-unit`, `test-sanitize`, `test-one`, `clean`, `lint-cpp` targets | Tool check, C++ build, test, single-test, clean and format/static-analysis entry points (CMake + Ninja + GoogleTest + clang-format/clang-tidy) | #81 |
 | CMakeLists.txt, CMakePresets.json, cmake/, include/, src/, tests/ | CMake skeleton for the library (`dev`, `asan-ubsan` presets) | #81 |
 | .clang-format, .clang-tidy | C++ formatting and static-analysis config for `lint-cpp` | #81 |

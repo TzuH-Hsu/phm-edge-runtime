@@ -5,11 +5,16 @@
 #
 # `yocto-release <branch>`: the openembedded-core branch the pins follow.
 # `<tool> <version> <recipe> [<sha256>]`: <recipe> names
-#   meta/recipes-devtools/<recipe>/ on that branch; scripts/check-local-pins.sh
-#   compares <version> with the recipe's version. <sha256> is the digest of the
-#   release asset, for tools whose releases carry no checksum file; update it
-#   together with <version>.
-# Read by scripts/check-local-pins.sh (drift) and scripts/install-extra-tools.sh (CI install).
+#   meta/recipes-devtools/<recipe>/ of openembedded-core on that branch, or
+#   `<repository>:<directory>` for a recipe in another OpenEmbedded layer
+#   repository (meta-openembedded:meta-oe/recipes-test/googletest);
+#   scripts/check-local-pins.sh compares <version> with the recipe's version.
+#   <sha256> is the digest of the release asset, for tools whose releases carry
+#   no checksum file; update it together with <version>.
+# Read by scripts/check-local-pins.sh (drift), scripts/install-extra-tools.sh
+# (CI install) and cmake/Dependencies.cmake (googletest, the test framework
+# the build downloads when no installed copy of that version is found).
 yocto-release wrynose
 cmake 4.3.1 cmake
 ninja 1.13.2 ninja 5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6
+googletest 1.17.0 meta-openembedded:meta-oe/recipes-test/googletest 65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c
