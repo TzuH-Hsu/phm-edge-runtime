@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/TzuH-Hsu/phm-edge-runtime/compare/v0.3.1...v0.4.0) (2026-12-05)
+
+
+### Features
+
+* read disk queue status from one snapshot ([#110](https://github.com/TzuH-Hsu/phm-edge-runtime/issues/110)) ([846dc22](https://github.com/TzuH-Hsu/phm-edge-runtime/commit/846dc225e41c42678f4a0d86705e0b723c6677e3))
+
+
+### Bug Fixes
+
+* turn off the Dependabot policy auto-merge with the App token ([#124](https://github.com/TzuH-Hsu/phm-edge-runtime/issues/124)) ([54daa26](https://github.com/TzuH-Hsu/phm-edge-runtime/commit/54daa269544a571dd70829f21ae0ed1b18252da9))
+
 ## [0.3.1](https://github.com/TzuH-Hsu/phm-edge-runtime/compare/v0.3.0...v0.3.1) (2026-11-16)
 
 
