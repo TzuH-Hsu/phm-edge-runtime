@@ -249,6 +249,9 @@ function gate({ context, core, hasClientId, hasKey }) {
     present = true;
   }
   core.setOutput('present', String(present));
+  // The App token is minted whenever the credentials are set, also for a push
+  // that is not evaluated, so the policy's auto-merge can be turned off (#135).
+  core.setOutput('credentials', String(isDependabotPr(context.payload.pull_request) && hasClientId === 'true' && hasKey === 'true'));
   return present;
 }
 
@@ -258,10 +261,15 @@ function gate({ context, core, hasClientId, hasKey }) {
 // token or metadata step, a cancelled job, credentials removed — leaves the
 // pull request waiting for a human, never merging a new head on an approval
 // given to an old one (rulesets often keep approvals across pushes). The
-// workflow calls this with GITHUB_TOKEN before minting the App token; run()
-// calls it again. Auto-merge a human enabled is left alone. Returns the live
-// pull request, read from the API rather than the event payload.
-async function reset({ github, context, core, appLogin }) {
+// workflow calls this first with GITHUB_TOKEN, before anything that can fail,
+// then again with the App token; run() calls it once more. GitHub refuses
+// GITHUB_TOKEN the auto-merge mutation unless the job also holds
+// `contents: write`, which the job does not take (issue #135): with
+// `autoMergeBestEffort` that refusal is a notice and the auto-merge is left
+// for the App-token call, while the dismissal stands. Auto-merge a human
+// enabled is left alone. Returns the live pull request, read from the API
+// rather than the event payload.
+async function reset({ github, context, core, appLogin, autoMergeBestEffort = false }) {
   const repo = context.repo;
   const number = context.payload.pull_request.number;
   const pr = (await github.rest.pulls.get({ ...repo, pull_number: number })).data;
@@ -277,16 +285,30 @@ async function reset({ github, context, core, appLogin }) {
     await github.rest.pulls.dismissReview({ ...repo, pull_number: number, review_id: r.id, message: 'Withdrawn: the Dependabot policy re-evaluates every push.', event: 'DISMISS' });
   }
   const by = pr.auto_merge && pr.auto_merge.enabled_by && pr.auto_merge.enabled_by.login;
-  const disabled = Boolean(by && logins.has(by));
+  let disabled = Boolean(by && logins.has(by));
   if (disabled) {
-    await github.graphql(
-      `mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId } }`,
-      { id: pr.node_id },
-    );
-    pr.auto_merge = null;
+    try {
+      await github.graphql(
+        `mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId } }`,
+        { id: pr.node_id },
+      );
+      pr.auto_merge = null;
+    } catch (err) {
+      if (!autoMergeBestEffort || !isRefused(err)) throw err;
+      disabled = false;
+      core.notice('Dependabot policy: this token may not turn off auto-merge; the App token step does.');
+    }
   }
   if (approved.length > 0 || disabled) core.info(`Withdrew ${approved.length} earlier policy approval(s)${disabled ? ' and auto-merge' : ''}.`);
   return pr;
+}
+
+// GitHub's answer when the token lacks a permission the mutation needs: a
+// GraphQL error "Resource not accessible by integration" or an HTTP 403.
+function isRefused(err) {
+  if (err && err.status === 403) return true;
+  const messages = [err && err.message, ...((err && err.errors) || []).map((e) => e && e.message)];
+  return messages.some((m) => /Resource not accessible by integration/.test(String(m || '')));
 }
 
 const isDependabotPr = (pr) => Boolean(pr && pr.user && pr.user.login === 'dependabot[bot]');

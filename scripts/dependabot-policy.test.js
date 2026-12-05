@@ -226,7 +226,7 @@ test('parseExtra rejects anything it does not understand', () => {
 
 // --- run() against a recording GitHub stub ---------------------------------
 
-function stubGitHub({ comments = [], issues = [], reviews = [], live = {}, graphqlError = null } = {}) {
+function stubGitHub({ comments = [], issues = [], reviews = [], live = {}, graphqlError = null, disableError = null } = {}) {
   const calls = [];
   const rec = (name, ret = {}) => async (args) => { calls.push([name, args]); return typeof ret === 'function' ? ret(args) : ret; };
   const listComments = rec('listComments');
@@ -239,6 +239,7 @@ function stubGitHub({ comments = [], issues = [], reviews = [], live = {}, graph
       const name = /enable/.test(query) ? 'enableAutoMerge' : 'disableAutoMerge';
       calls.push([name, vars]);
       if (name === 'enableAutoMerge' && graphqlError) throw new Error(graphqlError);
+      if (name === 'disableAutoMerge' && disableError) throw disableError;
       return {};
     },
     rest: {
@@ -357,6 +358,38 @@ test('run: a head that moved on since the event is left to the newer run', async
   assert.deepEqual(names(github), RESET);
 });
 
+const refused = () => Object.assign(new Error('Request failed due to following response errors:\n - Resource not accessible by integration'),
+  { errors: [{ message: 'Resource not accessible by integration' }] });
+
+test('reset: with GITHUB_TOKEN a refused auto-merge mutation leaves it to the App token, the dismissal stands (#135)', async () => {
+  const github = stubGitHub({ reviews: [mineApproval], live: { auto_merge: { enabled_by: BOT } }, disableError: refused() });
+  const { context, core } = setup();
+  const notices = []; core.notice = (m) => notices.push(m);
+  const pr = await P.reset({ github, context, core, autoMergeBestEffort: true });
+  assert.deepEqual(names(github), ['getPull', 'listReviews', 'dismissReview', 'disableAutoMerge']);
+  assert.deepEqual(pr.auto_merge, { enabled_by: BOT }, 'still on: the App-token call turns it off');
+  assert.match(notices.join('\n'), /App token step/);
+});
+
+test('reset: an HTTP 403 counts as refused too', async () => {
+  const github = stubGitHub({ live: { auto_merge: { enabled_by: BOT } }, disableError: Object.assign(new Error('Forbidden'), { status: 403 }) });
+  const { context, core } = setup();
+  core.notice = () => {};
+  await P.reset({ github, context, core, appLogin: BOT.login, autoMergeBestEffort: true });
+});
+
+test('reset: without autoMergeBestEffort (the App token) a refusal fails the run', async () => {
+  const github = stubGitHub({ live: { auto_merge: { enabled_by: BOT } }, disableError: refused() });
+  const { context, core } = setup();
+  await assert.rejects(P.reset({ github, context, core, appLogin: BOT.login }), /Resource not accessible/);
+});
+
+test('reset: any other auto-merge error fails the run even when best-effort', async () => {
+  const github = stubGitHub({ live: { auto_merge: { enabled_by: BOT } }, disableError: new Error('Something went wrong') });
+  const { context, core } = setup();
+  await assert.rejects(P.reset({ github, context, core, appLogin: BOT.login, autoMergeBestEffort: true }), /Something went wrong/);
+});
+
 test('reset: nothing of ours, nothing touched', async () => {
   const github = stubGitHub({ live: { auto_merge: { enabled_by: BOT } } });
   const { context, core } = setup();
@@ -435,6 +468,14 @@ test('the workflow keeps its safety properties', () => {
   assert.match(jobIf, /&& !startsWith\(github\.head_ref, 'dependabot\/github_actions\/'\)/,
     'the job never runs for a GitHub Actions update, which rewrites this workflow\'s uses: lines');
   assert.ok(wf.indexOf('reset({') > 0 && wf.indexOf('reset({') < wf.indexOf('create-github-app-token'), 'the reset step runs before the App token is minted');
+  assert.match(wf, /await reset\(\{ github, context, core, autoMergeBestEffort: true \}\)/, 'the GITHUB_TOKEN reset tolerates the auto-merge refusal (#135)');
+  assert.doesNotMatch(wf.split('steps:')[0], /contents: write/, 'GITHUB_TOKEN stays at contents: read');
+  const mint = wf.indexOf('create-github-app-token');
+  assert.match(wf.slice(wf.lastIndexOf('- name:', mint), mint), /if: steps\.app\.outputs\.credentials == 'true'/,
+    'the App token is minted whenever the credentials are set, also for a push that is not evaluated');
+  const appReset = wf.indexOf('reset({', wf.indexOf('reset({') + 1);
+  assert.ok(appReset > mint && appReset < wf.indexOf('uses: dependabot/fetch-metadata@'), 'the App token turns off auto-merge before anything is evaluated');
+  assert.match(wf.slice(wf.lastIndexOf('- name:', appReset), appReset), /if: steps\.app\.outputs\.credentials == 'true'[\s\S]*github-token: \$\{\{ steps\.token\.outputs\.token \}\}/);
 });
 
 const gateRun = (actor, hasClientId = 'true', hasKey = 'true', author = 'dependabot[bot]') => {
@@ -449,6 +490,7 @@ test('gate: only Dependabot\'s own push with both credentials reaches the token'
   const { r, out, notices } = gateRun('dependabot[bot]');
   assert.equal(r, true);
   assert.equal(out.present, 'true');
+  assert.equal(out.credentials, 'true');
   assert.deepEqual(notices, []);
 });
 
@@ -456,6 +498,7 @@ test('gate: a maintainer\'s push to a Dependabot PR is not evaluated, even with 
   const { r, out, notices } = gateRun('alice');
   assert.equal(r, false);
   assert.equal(out.present, 'false');
+  assert.equal(out.credentials, 'true', 'the App token still turns off the policy\'s auto-merge (#135)');
   assert.match(notices[0], /push by alice is not evaluated/);
 });
 
@@ -464,6 +507,7 @@ test('gate: a missing credential skips evaluation', () => {
     const { r, out, notices } = gateRun('dependabot[bot]', id, key);
     assert.equal(r, false);
     assert.equal(out.present, 'false');
+    assert.equal(out.credentials, 'false');
     assert.match(notices[0], /secrets are not both set/);
   }
 });
@@ -472,6 +516,7 @@ test('gate: a pull request not authored by Dependabot is never evaluated', () =>
   const { r, out } = gateRun('dependabot[bot]', 'true', 'true', 'mallory');
   assert.equal(r, false);
   assert.equal(out.present, 'false');
+  assert.equal(out.credentials, 'false');
 });
 
 test('run: an already-mergeable pull request is merged now, pinned to the approved head', async () => {
