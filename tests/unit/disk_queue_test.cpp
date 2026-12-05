@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <optional>
 #include <phm/runtime/queue/disk_queue.hpp>
 #include <span>
 #include <stop_token>
@@ -59,6 +60,77 @@ TEST_F(DiskQueueTest, NewQueueIsEmpty) {
   EXPECT_FALSE(queue_->is_full().value());
   EXPECT_EQ(queue_->peek_head().value(), std::nullopt);
   EXPECT_TRUE(queue_->peek_batch(5).value().empty());
+}
+
+TEST_F(DiskQueueTest, StatusReportsCapacityAndDropsTogether) {
+  const auto empty = queue_->status().value();
+  EXPECT_EQ(empty.watermark, Watermark{});
+  EXPECT_EQ(empty.drop_record, DropRecord{});
+
+  run_rows(*queue_, rows_, 0, 4);
+  const auto at_capacity = queue_->status().value();
+  EXPECT_EQ(at_capacity.watermark, queue_->watermark().value());
+  EXPECT_FALSE(at_capacity.drop_record.full);
+
+  run_rows(*queue_, rows_, 4, 7);
+  const auto full = queue_->status().value();
+  EXPECT_EQ(full.watermark, (Watermark{5, 13, at_ms(kT0)}));
+  EXPECT_EQ(full.drop_record, (DropRecord{true, 2, at_ms(kT0 + 62'000), at_ms(kT0 + 63'000)}));
+
+  run_rows(*queue_, rows_, 7, 10);
+  const auto recovered = queue_->status().value();
+  EXPECT_EQ(recovered.watermark, queue_->watermark().value());
+  EXPECT_EQ(recovered.drop_record,
+            (DropRecord{false, 2, at_ms(kT0 + 62'000), at_ms(kT0 + 63'000)}));
+}
+
+// GoogleTest assertion macros add branches to the snapshot checks.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(DiskQueueTest, StatusSeesOnlyCommittedStatesDuringEnqueueAndRemove) {
+  const auto payload = hex_bytes("01");
+  ASSERT_EQ(queue_->enqueue(new_item("anchor", kT0 + 61'000, payload)).value(),
+            EnqueueOutcome::stored);
+  const auto changing_payload = hex_bytes("0203");
+  constexpr std::int64_t kCycles = 200;
+  std::promise<void> start;
+  auto writer = std::async(std::launch::async, [&] {
+    start.get_future().wait();
+    for (std::int64_t i = 0; i < kCycles; ++i) {
+      ASSERT_EQ(queue_->enqueue(new_item("changing", kT0 + i, changing_payload)).value(),
+                EnqueueOutcome::stored);
+      ASSERT_EQ(queue_->remove_as_dropped("changing").value(), RemoveOutcome::removed);
+    }
+  });
+
+  start.set_value();
+  for (std::size_t reads = 0;
+       reads < 200 || writer.wait_for(milliseconds::zero()) != std::future_status::ready; ++reads) {
+    const auto snapshot = queue_->status().value();
+    const auto& record = snapshot.drop_record;
+    ASSERT_GE(record.dropped_total, 0);
+    ASSERT_LE(record.dropped_total, kCycles);
+
+    // Each removal counts as a drop and the following enqueue ends its period.
+    // The total identifies the only two queue states that could have produced it.
+    const auto last_drop = record.dropped_total == 0
+                               ? std::nullopt
+                               : std::optional{at_ms(kT0 + record.dropped_total - 1)};
+    EXPECT_EQ(record.dropped_from, last_drop);
+    EXPECT_EQ(record.dropped_to, last_drop);
+    EXPECT_FALSE(record.full && record.dropped_total == kCycles);
+    const Watermark expected =
+        record.full ? Watermark{.item_count = 2,
+                                .payload_bytes = 3,
+                                .oldest = at_ms(kT0 + record.dropped_total)}
+                    : Watermark{.item_count = 1, .payload_bytes = 1, .oldest = at_ms(kT0 + 61'000)};
+    EXPECT_EQ(snapshot.watermark, expected);
+  }
+  writer.get();
+
+  const auto final_status = queue_->status().value();
+  EXPECT_EQ(final_status.watermark, (Watermark{1, 1, at_ms(kT0 + 61'000)}));
+  EXPECT_EQ(final_status.drop_record,
+            (DropRecord{false, kCycles, at_ms(kT0 + kCycles - 1), at_ms(kT0 + kCycles - 1)}));
 }
 
 TEST_F(DiskQueueTest, FixtureRowsGiveTheExpectedResults) {

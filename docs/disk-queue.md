@@ -45,6 +45,8 @@ queue->remove("sample-000042");       // after the receiver acknowledged it
 
 `watermark()` reports `item_count` (every stored item), `payload_bytes` (payload sizes only) and `oldest` (the smallest stored non-exempt timestamp).
 
+`status()` returns a `QueueStatus` containing `watermark` and `drop_record` (including `full`) from the same committed SQLite snapshot, even when another thread enqueues or removes items. It fails with `read_failed` if the read fails or the drop-record row is missing.
+
 ## Errors
 
 | `QueueErrc` | Meaning |

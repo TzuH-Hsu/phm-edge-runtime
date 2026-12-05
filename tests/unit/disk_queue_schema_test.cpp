@@ -5,6 +5,7 @@
 #include <sqlite3.h>
 
 #include <filesystem>
+#include <memory>
 #include <phm/runtime/queue/disk_queue.hpp>
 #include <string>
 #include <vector>
@@ -35,6 +36,83 @@ TEST(DiskQueueSchema, OpenSetsWalAndSynchronousFull) {
             "queue_drop_record,queue_items");
 }
 
+TEST(DiskQueueSchema, OpenRejectsWhenWriterCannotEnableWal) {
+  const TempDir dir;
+  {
+    const RawConnection other(dir.database());
+    other.exec("PRAGMA journal_mode = DELETE");
+    other.exec("BEGIN EXCLUSIVE");
+    const auto result = DiskQueue::open(dir.database(), kSpan);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, QueueErrc::open_failed);
+    EXPECT_EQ(result.error().sqlite_code, SQLITE_BUSY);
+    EXPECT_NE(result.error().message.find("journal_mode = WAL"), std::string::npos);
+  }
+  EXPECT_NE(open_queue(dir.database()), nullptr);
+}
+
+// Apple's system SQLite does not support process-global auto extensions, so on
+// Apple this checks configure_connection only; the DiskQueue::open path is
+// covered by the non-Apple test below.
+#ifdef __APPLE__
+TEST(DiskQueueSchema, DurabilityConfigurationFailsWhenSynchronousCannotBeSet) {
+  const TempDir dir;
+  const RawConnection raw(dir.database());
+  raw.exec("PRAGMA journal_mode = WAL");
+  raw.exec("PRAGMA synchronous = NORMAL");
+  raw.exec("BEGIN");
+  // WAL is already enabled. SQLite rejects changes to synchronous during a transaction.
+  EXPECT_EQ(detail::configure_connection(raw.get()), SQLITE_ERROR);
+  EXPECT_EQ(raw.query_text("PRAGMA synchronous"), "1");
+  raw.exec("ROLLBACK");
+  EXPECT_EQ(detail::configure_connection(raw.get()), SQLITE_OK);
+  EXPECT_EQ(raw.query_text("PRAGMA synchronous"), "2");
+}
+
+#else
+// Registered with sqlite3_auto_extension, which is process-global: this assumes
+// no other connection is opened concurrently in the same test process.
+int reject_full_synchronous(sqlite3* db, char** /*error_message*/,
+                            const sqlite3_api_routines* /*api*/) {
+  return sqlite3_set_authorizer(
+      db,
+      [](void* /*context*/, int action, const char* pragma, const char* value,
+         const char* /*database*/, const char* /*trigger*/) {
+        if (action == SQLITE_PRAGMA && pragma != nullptr && value != nullptr &&
+            sqlite3_stricmp(pragma, "synchronous") == 0 && sqlite3_stricmp(value, "FULL") == 0) {
+          return SQLITE_DENY;
+        }
+        return SQLITE_OK;
+      },
+      nullptr);
+}
+
+TEST(DiskQueueSchema, OpenRejectsWhenWriterCannotSetSynchronousFull) {
+  const TempDir dir;
+  {
+    // SQLite's auto-extension API takes a generic pointer to a typed entry point.
+    using ExtensionEntry = void();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    const auto entry = reinterpret_cast<ExtensionEntry*>(reject_full_synchronous);
+    ASSERT_EQ(sqlite3_auto_extension(entry), SQLITE_OK);
+    const std::unique_ptr<ExtensionEntry, decltype(&sqlite3_cancel_auto_extension)> registration{
+        entry, sqlite3_cancel_auto_extension};
+
+    const auto result = DiskQueue::open(dir.database(), kSpan);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, QueueErrc::open_failed);
+    EXPECT_EQ(result.error().sqlite_code, SQLITE_AUTH);
+  }
+
+  const RawConnection raw(dir.database());
+  EXPECT_EQ(raw.query_text("PRAGMA journal_mode"), "wal");
+  // The writer must reject FULL before applying the schema or opening the reader.
+  EXPECT_EQ(raw.query_text("PRAGMA user_version"), "0");
+  EXPECT_NE(open_queue(dir.database()), nullptr);
+}
+
+#endif
+
 TEST(DiskQueueSchema, ReopenRecoversItemsInOrderAndTheDropRecord) {
   const TempDir dir;
   const auto rows = load_operations();
@@ -48,6 +126,9 @@ TEST(DiskQueueSchema, ReopenRecoversItemsInOrderAndTheDropRecord) {
     items_before = queue->peek_batch(100).value();
     record_before = queue->drop_record().value();
     mark_before = queue->watermark().value();
+    const auto status = queue->status().value();
+    EXPECT_EQ(status.watermark, mark_before);
+    EXPECT_EQ(status.drop_record, record_before);
   }
   const auto queue = open_queue(dir.database());
   ASSERT_NE(queue, nullptr);
@@ -57,6 +138,9 @@ TEST(DiskQueueSchema, ReopenRecoversItemsInOrderAndTheDropRecord) {
   EXPECT_EQ(queue->peek_batch(100).value(), items_before);
   EXPECT_EQ(queue->drop_record().value(), record_before);
   EXPECT_EQ(queue->watermark().value(), mark_before);
+  const auto status = queue->status().value();
+  EXPECT_EQ(status.watermark, mark_before);
+  EXPECT_EQ(status.drop_record, record_before);
 }
 
 TEST(DiskQueueSchema, ReopenKeepsAnOpenDropPeriod) {
