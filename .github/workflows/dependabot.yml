@@ -84,13 +84,16 @@ jobs:
       # First, with GITHUB_TOKEN and before anything that can fail: withdraw
       # what an earlier run granted. If a later step fails, or the App
       # credentials are gone, the new head waits for a human instead of
-      # merging on an approval given to an older one.
+      # merging on an approval given to an older one. GitHub lets this token
+      # dismiss the approval but not turn off auto-merge (that needs
+      # contents: write, which this job does not take); the App token does
+      # that two steps on (#135).
       - name: Withdraw an earlier policy approval
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { reset } = require(`${process.env.GITHUB_WORKSPACE}/scripts/dependabot-policy.js`);
-            await reset({ github, context, core });
+            await reset({ github, context, core, autoMergeBestEffort: true });
 
       - name: Decide whether to evaluate this push
         id: app
@@ -105,7 +108,7 @@ jobs:
 
       - name: Mint an App token for this repository
         id: token
-        if: steps.app.outputs.present == 'true'
+        if: steps.app.outputs.credentials == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.DEPBOT_APP_CLIENT_ID }}
@@ -116,6 +119,20 @@ jobs:
           permission-issues: write # tracking issue for a production major
           permission-workflows: write # merge an update that changes .github/workflows/
           permission-vulnerability-alerts: read # fetch-metadata alert-lookup
+
+      # Also for a push that is not evaluated (a maintainer's commit): the
+      # policy's auto-merge must not stay on for a head it never looked at.
+      - name: Turn off the policy's earlier auto-merge
+        if: steps.app.outputs.credentials == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          APP_SLUG: ${{ steps.token.outputs.app-slug }}
+        with:
+          github-token: ${{ steps.token.outputs.token }}
+          script: |
+            const { reset } = require(`${process.env.GITHUB_WORKSPACE}/scripts/dependabot-policy.js`);
+            const appLogin = process.env.APP_SLUG ? `${process.env.APP_SLUG}[bot]` : undefined;
+            await reset({ github, context, core, appLogin });
 
       - name: Read the update metadata
         id: meta
