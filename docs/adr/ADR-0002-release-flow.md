@@ -33,3 +33,15 @@ Conventional Commits are required (see `CONTRIBUTING.md`); they are what release
 - **Manual tag-first as the default** — fewer moving parts, but relies on discipline for CHANGELOG/version consistency; kept as the documented alternative rather than the default.
 - **semantic-release (auto-publish on every qualifying push)** — removes the human gate entirely; wrong fit for a template whose releases have human-written headlines and whose adopters are small teams.
 - **No releases, rolling main** — adopters need stable reference points to pull template updates from; rejected.
+
+## 2026-12 Addendum: maintainer-enabled auto-merge
+
+Decision 2 is amended: the release PR may also merge through auto-merge, under these conditions.
+
+1. Only the maintainer enables it, with their own account, after checking that the PR is release-please's own: opened by the release-please bot from a `release-please--*` branch, every commit by that bot, and changes limited to `CHANGELOG.md`, `.release-please-manifest.json` and the version files that `release-please-config.json` names.
+2. The maintainer approves the parked (`action_required`) workflow runs of the current head commit only, approves the PR, and enables auto-merge pinned to that head: `gh pr merge --auto --squash --match-head-commit <sha>`.
+3. No workflow and no token ever enables auto-merge. A merge made with `GITHUB_TOKEN` starts no `push` workflow, so release-please would cut no tag; an automated merge also removes the human gate.
+
+The `push:main` race stays closed: runs on a PR opened by the release-please bot wait for a maintainer to approve them on every new head commit. If release-please updates the PR after auto-merge is enabled, the new head's `ci` check does not report until the maintainer approves its runs, so content the maintainer has not seen cannot merge. The ruleset's required check and approval are met as configured, without a bypass.
+
+If GitHub stops holding those runs for approval, a new head would run CI and merge unattended. In that case, disable auto-merge on any open release PR and merge release PRs by hand until this addendum is revisited.
