@@ -667,7 +667,7 @@ phase_repo_settings() {
   # becomes the commit message on main"), CONTRIBUTING.md, pr-authoring and
   # branch-and-commit all declare it; these settings make the buttons match the
   # docs. Rebase is off because nothing needs it: the release PR is merged by a
-  # human like any other PR (ADR-0002 -- never auto-merge), not by
+  # human like any other PR (ADR-0002), not by
   # release-please, and release-please recommends squash-merge for the linear
   # history it parses.
   #

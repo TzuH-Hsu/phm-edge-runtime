@@ -73,9 +73,10 @@ skipped level.
 ## Releases
 
 [release-please](https://github.com/googleapis/release-please) maintains an
-always-up-to-date release PR on `main`. A human reviews and merges that PR —
-it is never auto-merged. Merging it cuts the GitHub release and updates the
-CHANGELOG. After merge, the maintainer adds a short hand-written TLDR to the
+always-up-to-date release PR on `main`. A human reviews that PR and merges it,
+or enables auto-merge pinned to its head after approving its runs; no workflow
+or token ever enables auto-merge. Merging it cuts the GitHub release and updates
+the CHANGELOG. After merge, the maintainer adds a short hand-written TLDR to the
 top of the release notes so readers get the "why" before the changelog list.
 
 Details: `skills/release-management/` (coming) and

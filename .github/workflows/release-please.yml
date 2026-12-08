@@ -8,9 +8,12 @@ name: release-please
 # HUMAN GATE — see ADR-0002 (docs/adr/ADR-0002-release-flow.md):
 # release-please and CI both trigger on push:main, so an unverified commit
 # could otherwise reach the release PR. The branch ruleset requires the `ci`
-# status check before merge, so the release PR can't merge red — but that
-# protection only holds if a human reviews and merges it manually.
-# NEVER enable auto-merge on the release PR this action opens.
+# status check and an approval before merge, and the runs this bot-opened PR
+# triggers wait for a maintainer to approve them on every new head commit.
+# Auto-merge on the release PR may be enabled only by the maintainer, with
+# their own account, after approving the runs and the PR for the current head,
+# and pinned to that head (`gh pr merge --auto --squash --match-head-commit`).
+# NEVER enable auto-merge from a workflow or with any token.
 
 on:
   push:
