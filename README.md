@@ -41,7 +41,7 @@ Whole-image updates are simpler and they are the right answer for many fleets. T
 
 ## Getting started
 
-There is no published package yet; these steps build from source, from a fresh clone to green tests and a first local run. What each `make` target does, where the build options live and how the source tree is laid out are in [`docs/development.md`](docs/development.md).
+Tagged versions are published on [GitHub Releases](https://github.com/TzuH-Hsu/phm-edge-runtime/releases); these steps build from source, from a fresh clone to green tests and a first local run. What each `make` target does, where the build options live and how the source tree is laid out are in [`docs/development.md`](docs/development.md).
 
 ### 1. Required tools
 
