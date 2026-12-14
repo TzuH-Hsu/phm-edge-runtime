@@ -85,6 +85,8 @@ TEST_F(DiskQueueTest, StatusReportsCapacityAndDropsTogether) {
             (DropRecord{false, 2, at_ms(kT0 + 62'000), at_ms(kT0 + 63'000)}));
 }
 
+// GoogleTest assertion macros add branches to the snapshot checks.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_F(DiskQueueTest, StatusSeesOnlyCommittedStatesDuringEnqueueAndRemove) {
   const auto payload = hex_bytes("01");
   constexpr auto kAnchorTime = kT0 + 61'000;
@@ -118,15 +120,26 @@ TEST_F(DiskQueueTest, StatusSeesOnlyCommittedStatesDuringEnqueueAndRemove) {
 
   const auto changing_payload = hex_bytes("0203");
   constexpr std::int64_t kCycles = 200;
-  const Watermark anchor_only{1, 1, at_ms(kAnchorTime)};
+  const Watermark anchor_only{.item_count = 1, .payload_bytes = 1, .oldest = at_ms(kAnchorTime)};
   for (std::int64_t i = 0; i < kCycles; ++i) {
     SCOPED_TRACE(i);
     const auto previous_drop = i == 0 ? std::nullopt : std::optional{at_ms(kT0 + i - 1)};
     const auto dropped_at = at_ms(kT0 + i);
-    const QueueStatus before{anchor_only, DropRecord{false, i, previous_drop, previous_drop}};
-    const QueueStatus full{Watermark{2, 3, dropped_at},
-                           DropRecord{true, i, previous_drop, previous_drop}};
-    const QueueStatus after{anchor_only, DropRecord{false, i + 1, dropped_at, dropped_at}};
+    const QueueStatus before{.watermark = anchor_only,
+                             .drop_record = {.full = false,
+                                             .dropped_total = i,
+                                             .dropped_from = previous_drop,
+                                             .dropped_to = previous_drop}};
+    const QueueStatus full{.watermark = {.item_count = 2, .payload_bytes = 3, .oldest = dropped_at},
+                           .drop_record = {.full = true,
+                                           .dropped_total = i,
+                                           .dropped_from = previous_drop,
+                                           .dropped_to = previous_drop}};
+    const QueueStatus after{.watermark = anchor_only,
+                            .drop_record = {.full = false,
+                                            .dropped_total = i + 1,
+                                            .dropped_from = dropped_at,
+                                            .dropped_to = dropped_at}};
     ASSERT_NO_FATAL_FAILURE(observe_write(
         [&] { return queue_->enqueue(new_item("changing", kT0 + i, changing_payload)); },
         EnqueueOutcome::stored, before, full));
