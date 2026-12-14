@@ -18,6 +18,8 @@ namespace {
 using std::chrono::milliseconds;
 using std::chrono::steady_clock;
 
+constexpr int kBusyTimeoutMs = 1000;
+
 // wait_for_items() waits in slices of at most this length, so a very long
 // timeout never reaches the clock's limits.
 constexpr auto kMaxWaitSlice = std::chrono::hours{1};
@@ -294,6 +296,9 @@ QueueResult<Connection> open_connection(const std::string& file, int flags) {
     return sqlite_failure(QueueErrc::open_failed, db.get());
   }
   sqlite3_extended_result_codes(db.get(), 1);
+  if (const int code = sqlite3_busy_timeout(db.get(), kBusyTimeoutMs); code != SQLITE_OK) {
+    return sqlite_failure(QueueErrc::open_failed, code, "cannot set the SQLite busy timeout");
+  }
   // A negative value reads the limit without changing it.
   if (const int limit = sqlite3_limit(db.get(), SQLITE_LIMIT_LENGTH, -1);
       std::cmp_less(limit, kMaxRowBytes)) {

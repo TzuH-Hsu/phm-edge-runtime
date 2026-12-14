@@ -341,6 +341,26 @@ TEST_F(DiskQueueTest, ARemovedKeyCanBeUsedAgainAndGoesToTheTail) {
   EXPECT_EQ(keys_of(all_items()), (std::vector<std::string>{"item-0002", "item-0001"}));
 }
 
+TEST_F(DiskQueueTest, EnqueueWaitsForAnotherWriter) {
+  const RawConnection other(dir_.database());
+  other.exec("BEGIN IMMEDIATE");
+
+  std::promise<void> started;
+  auto writer = std::async(std::launch::async, [this, &started] {
+    const auto payload = hex_bytes("01");
+    started.set_value();
+    return queue_->enqueue(new_item("item-0001", kT0, payload));
+  });
+  started.get_future().wait();
+  EXPECT_EQ(writer.wait_for(milliseconds{50}), std::future_status::timeout);
+  other.exec("ROLLBACK");
+
+  const auto result = writer.get();
+  ASSERT_TRUE(result) << result.error().sqlite_code << ": " << result.error().message;
+  EXPECT_EQ(result.value(), EnqueueOutcome::stored);
+  EXPECT_EQ(keys_of(all_items()), (std::vector<std::string>{"item-0001"}));
+}
+
 // GoogleTest's assertion macros count as branches; the test itself is linear.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_F(DiskQueueTest, LockedDatabaseIsWriteFailedNotRejectedFull) {
@@ -354,10 +374,14 @@ TEST_F(DiskQueueTest, LockedDatabaseIsWriteFailedNotRejectedFull) {
   {
     const RawConnection other(dir_.database());
     other.exec("BEGIN EXCLUSIVE");
+    const auto start = std::chrono::steady_clock::now();
     const auto result = queue_->enqueue(new_item("item-0100", kT0, payload));
+    // Allow scheduling and timer granularity when checking the one-second wait.
+    EXPECT_GE(std::chrono::steady_clock::now() - start, milliseconds{900});
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, QueueErrc::write_failed);
     EXPECT_EQ(result.error().sqlite_code, SQLITE_BUSY);
+    EXPECT_EQ(result.error().message, sqlite3_errstr(SQLITE_BUSY));
     const auto removed = queue_->remove("item-0001");
     ASSERT_FALSE(removed.has_value());
     EXPECT_EQ(removed.error().code, QueueErrc::write_failed);
