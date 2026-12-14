@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <sqlite3.h>
 
+#include <barrier>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -84,52 +85,59 @@ TEST_F(DiskQueueTest, StatusReportsCapacityAndDropsTogether) {
             (DropRecord{false, 2, at_ms(kT0 + 62'000), at_ms(kT0 + 63'000)}));
 }
 
-// GoogleTest assertion macros add branches to the snapshot checks.
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_F(DiskQueueTest, StatusSeesOnlyCommittedStatesDuringEnqueueAndRemove) {
   const auto payload = hex_bytes("01");
-  ASSERT_EQ(queue_->enqueue(new_item("anchor", kT0 + 61'000, payload)).value(),
-            EnqueueOutcome::stored);
+  constexpr auto kAnchorTime = kT0 + 61'000;
+  const auto anchor = queue_->enqueue(new_item("anchor", kAnchorTime, payload));
+  ASSERT_TRUE(anchor) << anchor.error().sqlite_code << ": " << anchor.error().message;
+  ASSERT_EQ(anchor.value(), EnqueueOutcome::stored);
+
+  const auto observe_write = [this](auto write, auto expected_outcome, const QueueStatus& before,
+                                    const QueueStatus& after) {
+    // Let one commit race each read. Wait for both operations before starting
+    // the next round so a stream of commits cannot contend with the same read.
+    std::barrier start{2};
+    auto writer = std::async(std::launch::async, [&] {
+      start.arrive_and_wait();
+      return write();
+    });
+    start.arrive_and_wait();
+    const auto status = queue_->status();
+    const auto outcome = writer.get();
+
+    ASSERT_TRUE(outcome) << "write: " << outcome.error().sqlite_code << ": "
+                         << outcome.error().message;
+    ASSERT_EQ(outcome.value(), expected_outcome);
+    ASSERT_TRUE(status) << "status: " << status.error().sqlite_code << ": "
+                        << status.error().message;
+    const auto& snapshot = status.value();
+    EXPECT_TRUE(
+        (snapshot.watermark == before.watermark && snapshot.drop_record == before.drop_record) ||
+        (snapshot.watermark == after.watermark && snapshot.drop_record == after.drop_record));
+  };
+
   const auto changing_payload = hex_bytes("0203");
   constexpr std::int64_t kCycles = 200;
-  std::promise<void> start;
-  auto writer = std::async(std::launch::async, [&] {
-    start.get_future().wait();
-    for (std::int64_t i = 0; i < kCycles; ++i) {
-      ASSERT_EQ(queue_->enqueue(new_item("changing", kT0 + i, changing_payload)).value(),
-                EnqueueOutcome::stored);
-      ASSERT_EQ(queue_->remove_as_dropped("changing").value(), RemoveOutcome::removed);
-    }
-  });
-
-  start.set_value();
-  for (std::size_t reads = 0;
-       reads < 200 || writer.wait_for(milliseconds::zero()) != std::future_status::ready; ++reads) {
-    const auto snapshot = queue_->status().value();
-    const auto& record = snapshot.drop_record;
-    ASSERT_GE(record.dropped_total, 0);
-    ASSERT_LE(record.dropped_total, kCycles);
-
-    // Each removal counts as a drop and the following enqueue ends its period.
-    // The total identifies the only two queue states that could have produced it.
-    const auto last_drop = record.dropped_total == 0
-                               ? std::nullopt
-                               : std::optional{at_ms(kT0 + record.dropped_total - 1)};
-    EXPECT_EQ(record.dropped_from, last_drop);
-    EXPECT_EQ(record.dropped_to, last_drop);
-    EXPECT_FALSE(record.full && record.dropped_total == kCycles);
-    const Watermark expected =
-        record.full ? Watermark{.item_count = 2,
-                                .payload_bytes = 3,
-                                .oldest = at_ms(kT0 + record.dropped_total)}
-                    : Watermark{.item_count = 1, .payload_bytes = 1, .oldest = at_ms(kT0 + 61'000)};
-    EXPECT_EQ(snapshot.watermark, expected);
+  const Watermark anchor_only{1, 1, at_ms(kAnchorTime)};
+  for (std::int64_t i = 0; i < kCycles; ++i) {
+    SCOPED_TRACE(i);
+    const auto previous_drop = i == 0 ? std::nullopt : std::optional{at_ms(kT0 + i - 1)};
+    const auto dropped_at = at_ms(kT0 + i);
+    const QueueStatus before{anchor_only, DropRecord{false, i, previous_drop, previous_drop}};
+    const QueueStatus full{Watermark{2, 3, dropped_at},
+                           DropRecord{true, i, previous_drop, previous_drop}};
+    const QueueStatus after{anchor_only, DropRecord{false, i + 1, dropped_at, dropped_at}};
+    ASSERT_NO_FATAL_FAILURE(observe_write(
+        [&] { return queue_->enqueue(new_item("changing", kT0 + i, changing_payload)); },
+        EnqueueOutcome::stored, before, full));
+    ASSERT_NO_FATAL_FAILURE(observe_write([&] { return queue_->remove_as_dropped("changing"); },
+                                          RemoveOutcome::removed, full, after));
   }
-  writer.get();
 
-  const auto final_status = queue_->status().value();
-  EXPECT_EQ(final_status.watermark, (Watermark{1, 1, at_ms(kT0 + 61'000)}));
-  EXPECT_EQ(final_status.drop_record,
+  const auto status = queue_->status();
+  ASSERT_TRUE(status) << status.error().sqlite_code << ": " << status.error().message;
+  EXPECT_EQ(status.value().watermark, anchor_only);
+  EXPECT_EQ(status.value().drop_record,
             (DropRecord{false, kCycles, at_ms(kT0 + kCycles - 1), at_ms(kT0 + kCycles - 1)}));
 }
 
