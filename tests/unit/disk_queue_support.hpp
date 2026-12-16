@@ -28,6 +28,14 @@ namespace phm::runtime::queue::test {
 // 2026-01-01T00:00:00Z in milliseconds since the epoch.
 inline constexpr std::int64_t kT0 = 1767225600000;
 inline constexpr std::chrono::seconds kSpan{60};
+inline constexpr int kShortBusyTimeoutMs = 75;
+
+struct DiskQueueAccess {
+  static QueueResult<std::unique_ptr<DiskQueue>> open(const std::filesystem::path& file,
+                                                      int busy_timeout_ms) {
+    return DiskQueue::open_with_busy_timeout(file, kSpan, busy_timeout_ms);
+  }
+};
 
 inline Timestamp at_ms(std::int64_t ms) { return Timestamp{std::chrono::milliseconds{ms}}; }
 

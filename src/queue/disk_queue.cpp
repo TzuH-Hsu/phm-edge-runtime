@@ -18,6 +18,11 @@ namespace {
 using std::chrono::milliseconds;
 using std::chrono::steady_clock;
 
+// Each statement waits at most this long for a lock held by another connection,
+// then fails with SQLITE_BUSY. Writes wait while holding write_mutex, so queued
+// writes wait one after another.
+constexpr int kBusyTimeoutMs = 1000;
+
 // wait_for_items() waits in slices of at most this length, so a very long
 // timeout never reaches the clock's limits.
 constexpr auto kMaxWaitSlice = std::chrono::hours{1};
@@ -283,7 +288,7 @@ bool delete_item(sqlite3* db, std::int64_t seq) {
   return stmt.run();
 }
 
-QueueResult<Connection> open_connection(const std::string& file, int flags) {
+QueueResult<Connection> open_connection(const std::string& file, int flags, int busy_timeout_ms) {
   sqlite3* raw = nullptr;
   const int rc = sqlite3_open_v2(file.c_str(), &raw, flags, nullptr);
   Connection db{raw};
@@ -294,6 +299,9 @@ QueueResult<Connection> open_connection(const std::string& file, int flags) {
     return sqlite_failure(QueueErrc::open_failed, db.get());
   }
   sqlite3_extended_result_codes(db.get(), 1);
+  if (const int code = sqlite3_busy_timeout(db.get(), busy_timeout_ms); code != SQLITE_OK) {
+    return sqlite_failure(QueueErrc::open_failed, code, "cannot set the SQLite busy timeout");
+  }
   // A negative value reads the limit without changing it.
   if (const int limit = sqlite3_limit(db.get(), SQLITE_LIMIT_LENGTH, -1);
       std::cmp_less(limit, kMaxRowBytes)) {
@@ -347,11 +355,17 @@ struct DiskQueue::Impl {
 
 QueueResult<std::unique_ptr<DiskQueue>> DiskQueue::open(const std::filesystem::path& database_path,
                                                         std::chrono::seconds capacity_span) {
+  return open_with_busy_timeout(database_path, capacity_span, kBusyTimeoutMs);
+}
+
+QueueResult<std::unique_ptr<DiskQueue>> DiskQueue::open_with_busy_timeout(
+    const std::filesystem::path& database_path, std::chrono::seconds capacity_span,
+    int busy_timeout_ms) {
   if (capacity_span <= std::chrono::seconds::zero()) {
     return failure(QueueErrc::invalid_argument, "capacity_span must be at least one second");
   }
   const std::string file = database_path.string();
-  auto writer = open_connection(file, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
+  auto writer = open_connection(file, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, busy_timeout_ms);
   if (!writer) {
     return Unexpected<QueueError>{writer.error()};
   }
@@ -362,7 +376,7 @@ QueueResult<std::unique_ptr<DiskQueue>> DiskQueue::open(const std::filesystem::p
   if (!stored) {
     return Unexpected<QueueError>{stored.error()};
   }
-  auto reader = open_connection(file, SQLITE_OPEN_READWRITE);
+  auto reader = open_connection(file, SQLITE_OPEN_READWRITE, busy_timeout_ms);
   if (!reader) {
     return Unexpected<QueueError>{reader.error()};
   }
