@@ -64,7 +64,7 @@ A full queue is never an error, and a failed write is never `rejected_full`. `sq
 
 - Every member function may be called from any thread. Inside, one connection serves the writes (`enqueue`, `remove`, `remove_as_dropped`), serialised by a mutex, and another serves the reads; in WAL mode a read never waits for a write to commit.
 - `wait_for_items(stop, timeout)` returns at once when the queue is not empty, and otherwise when an `enqueue` on the same object commits, the timeout elapses or stop is requested. A negative timeout is treated as zero.
-- One file is opened by one `DiskQueue` at a time. Because the queue is the only writer of its file, the write connection has no busy timeout: a database locked by anything else fails at once with `write_failed`.
+- One file is opened by one `DiskQueue` at a time. Both connections set a one-second SQLite busy timeout: a call that finds the database locked waits up to one second for the lock, then fails with `sqlite_code` 5 (`SQLITE_BUSY`) as `write_failed`, or as `open_failed` from `open`. Writes are serialised, so writes queued behind a waiting write each wait in turn.
 - Destroying the queue closes both connections. No call may still be running, and no thread may still be waiting in `wait_for_items` (request stop on its token first).
 
 ## Schema

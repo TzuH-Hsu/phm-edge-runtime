@@ -17,6 +17,10 @@
 
 namespace phm::runtime::queue {
 
+namespace test {
+struct DiskQueueAccess;
+}
+
 // Caller-supplied item time, UTC, millisecond resolution. Stored as an
 // INTEGER of milliseconds since 1970-01-01T00:00:00Z. Need not be monotonic.
 using Timestamp = std::chrono::sys_time<std::chrono::milliseconds>;
@@ -160,6 +164,11 @@ class DiskQueue {
                                                         std::chrono::milliseconds timeout) const;
 
  private:
+  friend struct test::DiskQueueAccess;
+  [[nodiscard]] static QueueResult<std::unique_ptr<DiskQueue>> open_with_busy_timeout(
+      const std::filesystem::path& database_path, std::chrono::seconds capacity_span,
+      int busy_timeout_ms);
+
   struct Impl;
   explicit DiskQueue(std::unique_ptr<Impl> impl);
   std::unique_ptr<Impl> impl_;

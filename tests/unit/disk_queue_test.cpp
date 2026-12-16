@@ -11,12 +11,14 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <ios>
 #include <optional>
 #include <phm/runtime/queue/disk_queue.hpp>
 #include <span>
 #include <stop_token>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "disk_queue_support.hpp"
@@ -41,6 +43,13 @@ class DiskQueueTest : public ::testing::Test {
     ASSERT_NE(queue_, nullptr);
     rows_ = load_operations();
     ASSERT_EQ(rows_.size(), 14U);
+  }
+
+  void reopen_with_busy_timeout(int busy_timeout_ms) {
+    queue_.reset();
+    auto queue = DiskQueueAccess::open(dir_.database(), busy_timeout_ms);
+    ASSERT_TRUE(queue) << queue.error().sqlite_code << ": " << queue.error().message;
+    queue_ = std::move(queue).value();
   }
 
   [[nodiscard]] std::vector<StoredItem> all_items() const {
@@ -85,6 +94,41 @@ TEST_F(DiskQueueTest, StatusReportsCapacityAndDropsTogether) {
             (DropRecord{false, 2, at_ms(kT0 + 62'000), at_ms(kT0 + 63'000)}));
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(DiskQueueTest, WritesSucceedWhileStatusIsReadContinuously) {
+  constexpr std::int64_t kCycles = 200;
+  const auto anchor = queue_->enqueue(new_item("anchor", kT0 + 61'000, hex_bytes("01")));
+  ASSERT_TRUE(anchor) << anchor.error().sqlite_code << ": " << anchor.error().message;
+  ASSERT_EQ(anchor.value(), EnqueueOutcome::stored);
+
+  // With the anchor present, each cycle fills the queue and records a drop.
+  const auto payload = hex_bytes("0203");
+  std::barrier start{2};
+  auto writer = std::async(std::launch::async, [&]() -> std::optional<QueueError> {
+    start.arrive_and_wait();
+    for (std::int64_t i = 0; i < kCycles; ++i) {
+      const auto stored = queue_->enqueue(new_item("changing", kT0 + i, payload));
+      if (!stored) {
+        return stored.error();
+      }
+      const auto removed = queue_->remove_as_dropped("changing");
+      if (!removed) {
+        return removed.error();
+      }
+    }
+    return std::nullopt;
+  });
+
+  start.arrive_and_wait();
+  do {
+    const auto status = queue_->status();
+    ASSERT_TRUE(status) << status.error().sqlite_code << ": " << status.error().message;
+  } while (writer.wait_for(milliseconds{0}) != std::future_status::ready);
+
+  const auto error = writer.get();
+  ASSERT_FALSE(error) << error->sqlite_code << ": " << error->message;
+}
+
 // GoogleTest assertion macros add branches to the snapshot checks.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_F(DiskQueueTest, StatusSeesOnlyCommittedStatesDuringEnqueueAndRemove) {
@@ -113,9 +157,14 @@ TEST_F(DiskQueueTest, StatusSeesOnlyCommittedStatesDuringEnqueueAndRemove) {
     ASSERT_TRUE(status) << "status: " << status.error().sqlite_code << ": "
                         << status.error().message;
     const auto& snapshot = status.value();
-    EXPECT_TRUE(
-        (snapshot.watermark == before.watermark && snapshot.drop_record == before.drop_record) ||
-        (snapshot.watermark == after.watermark && snapshot.drop_record == after.drop_record));
+    const bool is_before =
+        snapshot.watermark == before.watermark && snapshot.drop_record == before.drop_record;
+    const bool is_after =
+        snapshot.watermark == after.watermark && snapshot.drop_record == after.drop_record;
+    EXPECT_TRUE(is_before || is_after)
+        << "item_count=" << snapshot.watermark.item_count
+        << ", payload_bytes=" << snapshot.watermark.payload_bytes << ", full=" << std::boolalpha
+        << snapshot.drop_record.full << ", dropped_total=" << snapshot.drop_record.dropped_total;
   };
 
   const auto changing_payload = hex_bytes("0203");
@@ -342,6 +391,8 @@ TEST_F(DiskQueueTest, ARemovedKeyCanBeUsedAgainAndGoesToTheTail) {
 }
 
 TEST_F(DiskQueueTest, EnqueueWaitsForAnotherWriter) {
+  constexpr int kLongBusyTimeoutMs = 30'000;
+  ASSERT_NO_FATAL_FAILURE(reopen_with_busy_timeout(kLongBusyTimeoutMs));
   const RawConnection other(dir_.database());
   other.exec("BEGIN IMMEDIATE");
 
@@ -364,6 +415,7 @@ TEST_F(DiskQueueTest, EnqueueWaitsForAnotherWriter) {
 // GoogleTest's assertion macros count as branches; the test itself is linear.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_F(DiskQueueTest, LockedDatabaseIsWriteFailedNotRejectedFull) {
+  ASSERT_NO_FATAL_FAILURE(reopen_with_busy_timeout(kShortBusyTimeoutMs));
   const auto payload = hex_bytes("01");
   // Make the queue full first, so a wrong answer would be rejected_full.
   ASSERT_EQ(queue_->enqueue(new_item("item-0001", kT0, payload)).value(), EnqueueOutcome::stored);
@@ -376,8 +428,8 @@ TEST_F(DiskQueueTest, LockedDatabaseIsWriteFailedNotRejectedFull) {
     other.exec("BEGIN EXCLUSIVE");
     const auto start = std::chrono::steady_clock::now();
     const auto result = queue_->enqueue(new_item("item-0100", kT0, payload));
-    // Allow scheduling and timer granularity when checking the one-second wait.
-    EXPECT_GE(std::chrono::steady_clock::now() - start, milliseconds{900});
+    // Allow for timer granularity when checking that the busy handler waited.
+    EXPECT_GE(std::chrono::steady_clock::now() - start, milliseconds{kShortBusyTimeoutMs - 10});
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, QueueErrc::write_failed);
     EXPECT_EQ(result.error().sqlite_code, SQLITE_BUSY);

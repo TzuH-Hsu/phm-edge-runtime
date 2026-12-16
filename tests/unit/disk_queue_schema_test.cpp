@@ -42,7 +42,7 @@ TEST(DiskQueueSchema, OpenRejectsWhenWriterCannotEnableWal) {
     const RawConnection other(dir.database());
     other.exec("PRAGMA journal_mode = DELETE");
     other.exec("BEGIN EXCLUSIVE");
-    const auto result = DiskQueue::open(dir.database(), kSpan);
+    const auto result = DiskQueueAccess::open(dir.database(), kShortBusyTimeoutMs);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, QueueErrc::open_failed);
     EXPECT_EQ(result.error().sqlite_code, SQLITE_BUSY);
