@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/TzuH-Hsu/phm-edge-runtime/compare/v0.4.0...v0.4.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* wait on busy SQLite locks in the disk queue ([#128](https://github.com/TzuH-Hsu/phm-edge-runtime/issues/128)) ([aed1d48](https://github.com/TzuH-Hsu/phm-edge-runtime/commit/aed1d4893f2140fae54ceb5565fb1cd6cef02f38))
+
 ## [0.4.0](https://github.com/TzuH-Hsu/phm-edge-runtime/compare/v0.3.1...v0.4.0) (2026-12-05)
 
 
