@@ -120,13 +120,16 @@ TEST_F(DiskQueueTest, WritesSucceedWhileStatusIsReadContinuously) {
   });
 
   start.arrive_and_wait();
-  do {
+  // Read at least once, and once more after the writer finishes.
+  for (bool writer_done = false; !writer_done;) {
+    writer_done = writer.wait_for(milliseconds{0}) == std::future_status::ready;
     const auto status = queue_->status();
     ASSERT_TRUE(status) << status.error().sqlite_code << ": " << status.error().message;
-  } while (writer.wait_for(milliseconds{0}) != std::future_status::ready);
+  }
 
-  const auto error = writer.get();
-  ASSERT_FALSE(error) << error->sqlite_code << ": " << error->message;
+  if (const auto error = writer.get(); error.has_value()) {
+    FAIL() << error->sqlite_code << ": " << error->message;
+  }
 }
 
 // GoogleTest assertion macros add branches to the snapshot checks.
