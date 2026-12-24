@@ -17,8 +17,11 @@ namespace phm::runtime {
 // Identifies an installed package within a channel. Versions are comparable
 // only between packages with the same name.
 struct PackageRef {
+  // Keep the parts available for aggregate initialization.
+  // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
   std::string name;  // the signed release name
   Version version;
+  // NOLINTEND(misc-non-private-member-variables-in-classes)
 
   // "<name>-<MAJOR.MINOR.PATCH>", the package's directory under versions/.
   [[nodiscard]] std::string directory_name() const;
