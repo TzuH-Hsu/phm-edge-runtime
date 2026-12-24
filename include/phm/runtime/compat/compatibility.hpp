@@ -91,7 +91,8 @@ struct CompatibilityReport {
                                                            const verify::Manifest& manifest);
 
 // Builds the input from the active manifests on disk, without the application running.
-// Reads versions/<v>/manifest.json for each exact current -> versions/<v> link.
+// Reads the manifest.json of the package each current link selects. The link is
+// exactly versions/<name>-<version>, as the signed name and version spell it.
 // Image channels are skipped, and image_version is the caller's running version.
 // For a verified candidate, pass the other channels and overlay the candidate.
 // Only an absent current link omits a directory channel.

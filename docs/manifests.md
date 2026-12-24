@@ -121,11 +121,11 @@ accepted value, and the declared value. Model checks use the signed
 `input.feature_contract.feature_set_version` as parsed by the manifest parser.
 
 `compat::read_active_input` reads each directory channel's
-`current -> versions/<version>` link and the `manifest.json` in that version
-directory. Only an absent `current` link omits the channel. The reader requires
+`current -> versions/<name>-<version>` link and the `manifest.json` in that
+package directory, where `<name>` is the signed release name. Only an absent `current` link omits the channel. The reader requires
 the exact relative target and disallows symlinks below the configured root
-apart from `current`. The signed layer and version must agree with the
-configured kind and link. A missing version directory or manifest returns
+apart from `current`. The signed layer must agree with the configured
+kind, and the signed name and version with the link. A missing package directory or manifest returns
 `not_found`. An unsupported model schema retains the parser's
 `unsupported_format` error. The reader uses the same parser as verification.
 When retained versions require re-verification, the caller uses

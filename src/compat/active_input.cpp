@@ -14,6 +14,7 @@
 #include <variant>
 
 #include "phm/runtime/compat/compatibility.hpp"
+#include "phm/runtime/package_ref.hpp"
 #include "phm/runtime/verify/manifest.hpp"
 #include "posix/file_descriptor.hpp"
 
@@ -43,16 +44,18 @@ FileDescriptor open_entry(int parent, const char* name, int flags) {
   })};
 }
 
-Expected<std::optional<Version>> current_version(int root, const config::ChannelSettings& channel,
-                                                 const fs::path& current) {
-  // One extra byte beyond the largest valid target distinguishes truncation.
-  std::array<char, sizeof("versions/4294967295.4294967295.4294967295")> buffer{};
+Expected<std::optional<PackageRef>> current_package(int root,
+                                                    const config::ChannelSettings& channel,
+                                                    const fs::path& current) {
+  // Longer than "versions/" plus the longest path component, so a target that
+  // fills the buffer is not a valid one.
+  std::array<char, 512> buffer{};
   const auto size = retry_interrupted(
       [&] { return ::readlinkat(root, "current", buffer.data(), buffer.size()); });
   if (size == -1) {
     const int error = errno;
     if (error == ENOENT) {
-      return std::optional<Version>{};
+      return std::optional<PackageRef>{};
     }
     if (error != EINVAL) {
       return io_error(channel, current, error);
@@ -62,13 +65,14 @@ Expected<std::optional<Version>> current_version(int root, const config::Channel
     const std::string_view target{buffer.data(), length};
     constexpr std::string_view prefix = "versions/";
     if (length < buffer.size() && target.starts_with(prefix)) {
-      if (const auto version = Version::parse(target.substr(prefix.size()))) {
-        return version;
+      auto package = PackageRef::parse_directory_name(target.substr(prefix.size()));
+      if (package) {
+        return package;
       }
     }
   }
   return channel_error(Errc::parse_failed, channel, current,
-                       "expected a symbolic link to versions/MAJOR.MINOR.PATCH");
+                       "expected a symbolic link to versions/NAME-MAJOR.MINOR.PATCH");
 }
 
 Expected<std::string> read_manifest(int directory, const config::ChannelSettings& channel,
@@ -101,20 +105,20 @@ Expected<std::string> read_manifest(int directory, const config::ChannelSettings
 }
 
 Expected<verify::Manifest> load_manifest(int root, const config::ChannelSettings& channel,
-                                         const fs::path& root_path, const Version& version) {
+                                         const fs::path& root_path, const PackageRef& package) {
   constexpr int directory_flags = O_DIRECTORY | O_NOFOLLOW;
   const auto versions = open_entry(root, "versions", directory_flags);
   if (versions.get() == -1) {
     const int error = errno;
     return io_error(channel, root_path / "versions", error);
   }
-  const auto version_name = version.to_string();
-  const auto directory = open_entry(versions.get(), version_name.c_str(), directory_flags);
+  const auto directory_name = package.directory_name();
+  const auto directory = open_entry(versions.get(), directory_name.c_str(), directory_flags);
   if (directory.get() == -1) {
     const int error = errno;
-    return io_error(channel, root_path / "versions" / version_name, error);
+    return io_error(channel, root_path / "versions" / directory_name, error);
   }
-  const auto path = root_path / "versions" / version_name / "manifest.json";
+  const auto path = root_path / "versions" / directory_name / "manifest.json";
   const auto content = read_manifest(directory.get(), channel, path);
   if (!content) {
     return Unexpected{content.error()};
@@ -124,9 +128,11 @@ Expected<verify::Manifest> load_manifest(int root, const config::ChannelSettings
     return channel_error(manifest.error().code, channel, path, manifest.error().message);
   }
   const std::string_view layer = channel.kind == ChannelKind::application ? "app" : "model";
-  if (manifest.value().channel != layer || manifest.value().version != version) {
-    return channel_error(Errc::parse_failed, channel, path,
-                         "signed layer or version differs from the installed channel and version");
+  if (manifest.value().channel != layer || manifest.value().name != package.name ||
+      manifest.value().version != package.version) {
+    return channel_error(
+        Errc::parse_failed, channel, path,
+        "signed layer, name or version differs from the installed channel and directory");
   }
   return manifest;
 }
@@ -143,14 +149,14 @@ Expected<std::optional<verify::Manifest>> read_active_manifest(
   if (root.get() == -1) {
     return io_error(channel, root_path, errno);
   }
-  const auto version = current_version(root.get(), channel, root_path / "current");
-  if (!version) {
-    return Unexpected{version.error()};
+  const auto package = current_package(root.get(), channel, root_path / "current");
+  if (!package) {
+    return Unexpected{package.error()};
   }
-  if (!version.value()) {
+  if (!package.value()) {
     return std::optional<verify::Manifest>{};
   }
-  auto manifest = load_manifest(root.get(), channel, root_path, *version.value());
+  auto manifest = load_manifest(root.get(), channel, root_path, *package.value());
   if (!manifest) {
     return Unexpected{manifest.error()};
   }
