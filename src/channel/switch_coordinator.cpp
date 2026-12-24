@@ -309,17 +309,22 @@ Expected<std::vector<PackageRef>> SwitchCoordinator::safe_packages(
 }
 
 Expected<std::optional<PackageRef>> SwitchCoordinator::choose(Turn& turn, DirectoryChannel& channel,
-                                                              const PackageRef& excluded) {
+                                                              const PackageRef& excluded,
+                                                              ResultCode reason) {
   auto candidates = safe_packages(channel);
   const auto retained = channel.retained_packages();
   if (!candidates || !retained) {
     return Unexpected{!candidates ? candidates.error() : retained.error()};
   }
   const auto& document = dependencies_.store.get().document();
-  std::ranges::copy_if(retained.value(), std::back_inserter(candidates.value()),
-                       [&](const PackageRef& package) {
-                         return block_of(document, channel.name(), package) == Block::none;
-                       });
+  // The application still runs after a load failure, so a model that was never
+  // confirmed is no improvement.
+  if (reason != ResultCode::rolled_back_load) {
+    std::ranges::copy_if(retained.value(), std::back_inserter(candidates.value()),
+                         [&](const PackageRef& package) {
+                           return block_of(document, channel.name(), package) == Block::none;
+                         });
+  }
   for (const auto& package : candidates.value()) {
     // A package that cannot be read now is not an alternative.
     if (const auto verified =

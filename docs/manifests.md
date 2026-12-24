@@ -213,6 +213,9 @@ restart, `ensure_compatible` finishes what was recorded.
   the previous one. Nothing is downloaded, and the version floor does not
   apply. The package that failed is blocked and then deleted. Without an
   artifact ID it cannot be blocked, and it stays until the next confirmation.
+- A model that the application cannot load only returns to a package that was
+  safe before. Without one it stays current, the application keeps running, and
+  the unmet health condition `model_load` reports it.
 - The caller supplies the check of an installed package: its manifest, its
   signature under the current trust data, and its files. The coordinator runs it
   in the same call before `current` moves and before the application starts,

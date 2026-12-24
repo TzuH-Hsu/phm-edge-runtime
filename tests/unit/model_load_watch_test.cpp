@@ -148,6 +148,51 @@ TEST_F(ModelLoadWatchTest, AFirstModelWithoutASafeOneStaysCurrent) {
   expect_no_change(probe("unsupported"), ModelLoadOutcome::current_not_loadable);
 }
 
+// Model 2.1.0 stays installed, but it was never confirmed.
+TEST_F(ModelLoadWatchTest, AMissingSafeModelLeavesTheCurrentOne) {
+  prepare_models();
+  ASSERT_TRUE(model_->remove(model("2.0.0")));
+  expect_no_change(probe("unsupported"), ModelLoadOutcome::current_not_loadable);
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(ModelLoadWatchTest, ADamagedSafeModelLeavesTheCurrentOne) {
+  for (const bool is_resumed : {false, true}) {
+    SCOPED_TRACE(is_resumed);
+    TearDown();
+    SetUp();
+    prepare_models();
+    if (is_resumed) {
+      steps_->fail_at("rename");
+      ASSERT_FALSE(evaluate(probe("unsupported")));
+      restart_updater();
+    }
+    sign(*model_, model("2.0.0"), "changed");
+
+    if (is_resumed) {
+      const auto report = coordinator_->ensure_compatible();
+      ASSERT_TRUE(report) << report.error().message;
+      EXPECT_TRUE(report.value().application_running);
+    }
+    const auto decision = evaluate(probe("unsupported"));
+
+    ASSERT_TRUE(decision) << decision.error().message;
+    EXPECT_EQ(decision.value().outcome, ModelLoadOutcome::current_not_loadable);
+    EXPECT_EQ(running(*model_), model("2.2.0"));
+    EXPECT_EQ(results(), (Strings{"model art-0040 2.0.0 rejected_manifest local_copy"}));
+    EXPECT_TRUE(steps_->take().empty()) << "the application keeps running";
+  }
+}
+
+TEST_F(ModelLoadWatchTest, AModelThatFailedAlreadyIsNotRolledBackAgain) {
+  prepare_models();
+  change([](StateDocument& document) {
+    document.channels["model"].start_refused = ResultCode::rolled_back_health;
+  });
+  expect_no_change(probe("unsupported"), ModelLoadOutcome::current_not_loadable);
+}
+
 // GoogleTest assertion macros inflate the measured complexity.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_F(ModelLoadWatchTest, AnInterruptedRollbackIsFinishedWithOneResult) {

@@ -28,6 +28,9 @@ Expected<ModelLoadDecision> ModelLoadWatch::evaluate(const health::ProbeData& pr
     return ModelLoadDecision{.outcome = outcome.value(), .rollback = {}};
   }
   auto report = coordinator_.get().roll_back(channel_.get().name(), ResultCode::rolled_back_load);
+  if (!report && report.error().code == Errc::not_found) {
+    return ModelLoadDecision{.outcome = ModelLoadOutcome::current_not_loadable, .rollback = {}};
+  }
   if (!report) {
     return Unexpected{report.error()};
   }
@@ -58,7 +61,7 @@ Expected<ModelLoadOutcome> ModelLoadWatch::judge(const health::ModelLoadReport& 
     }
   }
   const bool has_other_safe = record.safe && !is_safe(record);
-  return record.state == state::ChannelState::trial && has_other_safe
+  return record.state == state::ChannelState::trial && has_other_safe && !is_condemned(record)
              ? ModelLoadOutcome::rolled_back
              : ModelLoadOutcome::current_not_loadable;
 }
