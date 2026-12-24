@@ -27,9 +27,11 @@ constexpr std::string_view kAppSignature{"/api/edge/v1/files/example-app/manifes
 CheckContext app_context(const std::filesystem::path& files) {
   return {.channel = "app",
           .kind = ChannelKind::application,
-          .artifact_id = "example-app",
+          .artifact_id = "example-app-id",
+          .target_name = "example-app",
           .target_version = kTarget,
           .current = kCurrent,
+          .current_name = "example-app",
           .floor = kCurrent,
           .is_blocklisted = [](const Version&) { return false; },
           .files_dir = files};
@@ -202,8 +204,8 @@ class ApplicationManifestDownloadTest : public dl::DownloadTest {
     serve(kAppManifest, dl::full(manifest.dump()));
     serve(kAppSignature, dl::full("test signature"));
     const update::ChannelTarget application{.channel = "app",
-                                            .artifact_id = "example-app",
-                                            .name = "example application",
+                                            .artifact_id = "example-app-id",
+                                            .name = "example-app",
                                             .version = kTarget,
                                             .manifest_url = std::string{kAppManifest},
                                             .signature_url = std::string{kAppSignature},
