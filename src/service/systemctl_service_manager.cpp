@@ -61,8 +61,11 @@ std::optional<ActiveState> parse_active_state(std::string_view text) {
 
 std::optional<std::uint32_t> parse_count(std::string_view text) {
   std::uint32_t count = 0;
+  // The end pointer bounds the input; from_chars does not require a terminator.
+  // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic,bugprone-suspicious-stringview-data-usage)
   const auto* const end = text.data() + text.size();
   const auto parsed = std::from_chars(text.data(), end, count);
+  // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic,bugprone-suspicious-stringview-data-usage)
   return parsed.ec == std::errc{} && parsed.ptr == end ? std::optional{count} : std::nullopt;
 }
 
