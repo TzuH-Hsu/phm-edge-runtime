@@ -37,7 +37,8 @@ class PosixLinkOps final : public LinkOps {
     if (fd.get() == -1) {
       return io_error("open", to, errno);
     }
-    if (posix::retry_interrupted([&] { return ::fchmod(fd.get(), static_cast<mode_t>(mode)); }) == -1) {
+    if (posix::retry_interrupted([&] { return ::fchmod(fd.get(), static_cast<mode_t>(mode)); }) ==
+        -1) {
       return io_error("set mode of", to, errno);
     }
     if (posix::retry_interrupted([&] { return ::fsync(fd.get()); }) == -1) {

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "posix/run_command.hpp"
-
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include "posix/run_command.hpp"
 
 #ifdef __APPLE__
 #include <crt_externs.h>
@@ -51,8 +51,7 @@ Expected<std::string> read_all(const FileDescriptor& file) {
   std::array<char, 4096> buffer{};
   for (;;) {
     const auto count = retry_interrupted([&] {
-      return ::pread(file.get(), buffer.data(), buffer.size(),
-                     static_cast<off_t>(content.size()));
+      return ::pread(file.get(), buffer.data(), buffer.size(), static_cast<off_t>(content.size()));
     });
     if (count == -1) {
       return io_error("read command output", errno);

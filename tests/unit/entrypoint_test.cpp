@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "phm/runtime/service/entrypoint.hpp"
-
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -13,6 +11,7 @@
 #include <utility>
 
 #include "phm/runtime/channel/directory_channel.hpp"
+#include "phm/runtime/service/entrypoint.hpp"
 #include "posix/run_command.hpp"
 
 namespace phm::runtime::service {
@@ -40,9 +39,8 @@ std::string manifest(const PackageRef& package, const std::string& entrypoint) {
          package.version.to_string() +
          R"(","runtime_contract":{"min":1,"max":3},"feature_set_version":[1],)" +
          R"("min_os_version":"4.0.0","entrypoint":)" + entrypoint +
-         R"(,"files":[{"path":"bin/run","sha256":")" + digest +
-         R"(","size":)" + std::to_string(program(package.version.to_string()).size()) +
-         R"(,"mode":"0755"}]})";
+         R"(,"files":[{"path":"bin/run","sha256":")" + digest + R"(","size":)" +
+         std::to_string(program(package.version.to_string()).size()) + R"(,"mode":"0755"}]})";
 }
 
 class EntrypointTest : public ::testing::Test {

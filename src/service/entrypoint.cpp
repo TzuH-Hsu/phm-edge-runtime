@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "phm/runtime/service/entrypoint.hpp"
-
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <variant>
 
 #include "compat/active_input.hpp"
+#include "phm/runtime/service/entrypoint.hpp"
 #include "phm/runtime/verify/manifest_checks.hpp"
 #include "verify/staged_files.hpp"
 
@@ -20,9 +19,8 @@ Unexpected<Error> invalid(const std::filesystem::path& path, std::string_view re
 }  // namespace
 
 Expected<ResolvedApplication> resolve_entrypoint(const std::filesystem::path& root_dir) {
-  const auto manifest = compat::read_active_manifest({.name = "application",
-                                                      .kind = ChannelKind::application,
-                                                      .root_dir = root_dir});
+  const auto manifest = compat::read_active_manifest(
+      {.name = "application", .kind = ChannelKind::application, .root_dir = root_dir});
   if (!manifest) {
     return Unexpected{manifest.error()};
   }

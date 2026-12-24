@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "phm/runtime/service/service_manager.hpp"
-
 #include <gtest/gtest.h>
 
 #include <cstdlib>
@@ -9,6 +7,8 @@
 #include <iterator>
 #include <string>
 #include <system_error>
+
+#include "phm/runtime/service/service_manager.hpp"
 
 namespace phm::runtime::service {
 namespace {
@@ -52,8 +52,7 @@ class ServiceManagerTest : public ::testing::Test {
 
  private:
   fs::path directory_;
-  SystemctlServiceManager manager_{fs::path{PHM_RUNTIME_FIXTURE_DIR} /
-                                   "service/fake-systemctl.sh"};
+  SystemctlServiceManager manager_{fs::path{PHM_RUNTIME_FIXTURE_DIR} / "service/fake-systemctl.sh"};
 };
 // NOLINTEND(concurrency-mt-unsafe)
 

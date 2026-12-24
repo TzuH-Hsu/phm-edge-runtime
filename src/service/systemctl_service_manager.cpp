@@ -25,8 +25,7 @@ Expected<Done> run_verb(const std::filesystem::path& program, std::string_view v
   if (!is_valid_unit_name(unit)) {
     return invalid_unit();
   }
-  const auto result =
-      posix::run_command({program.string(), std::string{verb}, std::string{unit}});
+  const auto result = posix::run_command({program.string(), std::string{verb}, std::string{unit}});
   return result ? Expected<Done>{Done{}} : Unexpected{result.error()};
 }
 

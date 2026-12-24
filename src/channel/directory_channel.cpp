@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "phm/runtime/channel/directory_channel.hpp"
-
 #include <sys/stat.h>
 
 #include <cstdint>
@@ -10,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "phm/runtime/channel/directory_channel.hpp"
 #include "phm/runtime/state/state_store.hpp"
 #include "phm/runtime/verify/manifest.hpp"
 #include "phm/runtime/verify/manifest_checks.hpp"
@@ -32,8 +31,8 @@ constexpr auto kDirectoryMode = fs::perms::owner_all | fs::perms::group_read |
                                 fs::perms::group_exec | fs::perms::others_read |
                                 fs::perms::others_exec;
 // Applications read packages under other accounts.
-constexpr auto kFileMode = fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_read |
-                           fs::perms::others_read;
+constexpr auto kFileMode =
+    fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_read | fs::perms::others_read;
 
 Unexpected<Error> io_error(std::string_view operation, const fs::path& path,
                            const std::error_code& error) {
@@ -205,8 +204,7 @@ Expected<Done> copy_package(LinkOps& link_ops, const fs::path& staged,
     }
   }
   for (const auto& [path, mode] : files) {
-    if (auto copied = link_ops.copy_file(staged / kPayloads / path, target / path, mode);
-        !copied) {
+    if (auto copied = link_ops.copy_file(staged / kPayloads / path, target / path, mode); !copied) {
       return copied;
     }
   }

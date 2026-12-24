@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "compat/active_input.hpp"
-
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -15,6 +13,7 @@
 #include <utility>
 #include <variant>
 
+#include "compat/active_input.hpp"
 #include "phm/runtime/compat/compatibility.hpp"
 #include "phm/runtime/package_ref.hpp"
 #include "phm/runtime/verify/manifest.hpp"
