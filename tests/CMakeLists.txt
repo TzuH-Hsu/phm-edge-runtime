@@ -39,7 +39,7 @@ phm_runtime_add_unit_test(notify_socket_test
   LIBS phm_edge_runtime::phm_edge_runtime
 )
 
-foreach(test_name command_source_test settings_test source_json_test update_interfaces_test)
+foreach(test_name blocklist_test command_source_test result_log_test settings_test source_json_test update_interfaces_test)
   phm_runtime_add_unit_test(${test_name}
     SOURCES unit/${test_name}.cpp
     LIBS phm_edge_runtime::phm_edge_runtime
