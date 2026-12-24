@@ -61,7 +61,7 @@ endforeach()
 target_include_directories(state_store_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(state_resume_test PRIVATE nlohmann_json::nlohmann_json)
 
-foreach(test_name probe_data_test probe_file_test health_monitor_test)
+foreach(test_name probe_data_test probe_file_test health_monitor_test recovery_test)
   phm_runtime_add_unit_test(${test_name}
     SOURCES unit/${test_name}.cpp
     LIBS phm_edge_runtime::phm_edge_runtime
