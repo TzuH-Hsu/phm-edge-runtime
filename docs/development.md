@@ -28,7 +28,7 @@ make verify                 # Lint and test: the gate before every pull request
 make clean                  # Remove build/ (the build trees) and nothing else
 ```
 
-`make lint-cpp` runs clang-format and clang-tidy alone. Test names have the form `<Suite>.<Test>`; `ctest --preset dev -N` lists them.
+`make lint-cpp` runs clang-format and clang-tidy alone. clang-tidy checks one file per CPU; set `TIDY_JOBS=<n>` to use fewer. Test names have the form `<Suite>.<Test>`; `ctest --preset dev -N` lists them.
 
 CMake presets are in `CMakePresets.json`:
 
