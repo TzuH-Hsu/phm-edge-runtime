@@ -330,6 +330,11 @@ TEST_F(DirectoryChannelTest, ApplicationFilesGetTheModesOfTheManifest) {
   EXPECT_EQ(fs::status(package / "bin/run").permissions(), kExecutable);
   EXPECT_EQ(fs::status(package / "share/config.json").permissions(), kRegular);
   EXPECT_EQ(fs::status(package / "manifest.json").permissions(), kRegular);
+
+  // An installed package that lost its modes would not start.
+  fs::permissions(channel->package_dir(application(3)) / "bin/run", kRegular);
+  expect_error(channel->roll_back_to(application(3)), Errc::parse_failed);
+  expect_running(*channel, application(4));
 }
 
 TEST_F(DirectoryChannelTest, RefusesAnApplicationFileModeThatIsNotAllowed) {

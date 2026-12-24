@@ -34,7 +34,8 @@ struct ServiceStatus {
 class ServiceManager {
  public:
   virtual ~ServiceManager() = default;
-  // start, stop and restart return when the service manager has finished the job.
+  // start, stop and restart return when the service manager has finished the
+  // job. The application can still fail right after it; status() tells.
   [[nodiscard]] virtual Expected<Done> start(std::string_view unit) = 0;
   [[nodiscard]] virtual Expected<Done> stop(std::string_view unit) = 0;
   [[nodiscard]] virtual Expected<Done> restart(std::string_view unit) = 0;

@@ -176,6 +176,21 @@ Expected<PackageFiles> read_package(const fs::path& directory, const fs::path& p
   return package_files;
 }
 
+// An application file without its mode bits would not run after the switch.
+Expected<Done> check_modes(const fs::path& directory, const std::vector<PackageFile>& files) {
+  for (const auto& file : files) {
+    std::error_code error;
+    const auto actual = fs::symlink_status(directory / file.path, error).permissions();
+    if (error) {
+      return io_error("inspect", directory / file.path, error);
+    }
+    if (actual != file.mode) {
+      return mismatch(directory / file.path, "has another mode than its manifest lists");
+    }
+  }
+  return Done{};
+}
+
 // root and every directory below it that a listed path needs, parents first.
 std::set<fs::path> package_directories(const fs::path& root,
                                        const std::vector<PackageFile>& files) {
@@ -392,8 +407,14 @@ Expected<Done> DirectoryChannel::point_current_at(const PackageRef& package) {
   if (!installed.value()) {
     return make_error(Errc::not_found, package.directory_name() + " is not installed");
   }
-  if (const auto complete = read_package(directory, directory, package, options_.kind); !complete) {
+  const auto complete = read_package(directory, directory, package, options_.kind);
+  if (!complete) {
     return Unexpected{complete.error()};
+  }
+  if (options_.kind == ChannelKind::application) {
+    if (auto modes = check_modes(directory, complete.value().files); !modes) {
+      return modes;
+    }
   }
   const auto running = running_package();
   if (!running) {

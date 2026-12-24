@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cerrno>
+#include <csignal>
 #include <cstddef>
 #include <cstdlib>
 #include <string_view>
@@ -96,7 +97,41 @@ class SpawnActions {
   int init_error_ = ::posix_spawn_file_actions_init(&actions_);
 };
 
+class SpawnAttributes {
+ public:
+  SpawnAttributes() = default;
+  SpawnAttributes(const SpawnAttributes&) = delete;
+  SpawnAttributes& operator=(const SpawnAttributes&) = delete;
+  SpawnAttributes(SpawnAttributes&&) = delete;
+  SpawnAttributes& operator=(SpawnAttributes&&) = delete;
+  ~SpawnAttributes() {
+    if (init_error_ == 0) {
+      static_cast<void>(::posix_spawnattr_destroy(&attributes_));
+    }
+  }
+
+  // The command must end on signals that this process blocks to wait for them.
+  int unblock_signals() {
+    if (init_error_ != 0) {
+      return init_error_;
+    }
+    sigset_t none{};
+    static_cast<void>(sigemptyset(&none));
+    const int error = ::posix_spawnattr_setsigmask(&attributes_, &none);
+    return error != 0 ? error : ::posix_spawnattr_setflags(&attributes_, POSIX_SPAWN_SETSIGMASK);
+  }
+  [[nodiscard]] const posix_spawnattr_t* get() const { return &attributes_; }
+
+ private:
+  posix_spawnattr_t attributes_{};
+  int init_error_ = ::posix_spawnattr_init(&attributes_);
+};
+
 int spawn(std::vector<std::string>& argv, const SpawnActions& actions, pid_t& pid) {
+  SpawnAttributes attributes;
+  if (const int error = attributes.unblock_signals(); error != 0) {
+    return error;
+  }
   std::vector<char*> arguments;
   arguments.reserve(argv.size() + 1);
   for (auto& argument : argv) {
@@ -108,7 +143,7 @@ int spawn(std::vector<std::string>& argv, const SpawnActions& actions, pid_t& pi
 #else
   char* const* const environment = ::environ;
 #endif
-  return ::posix_spawnp(&pid, arguments.front(), actions.get(), nullptr, arguments.data(),
+  return ::posix_spawnp(&pid, arguments.front(), actions.get(), attributes.get(), arguments.data(),
                         environment);
 }
 

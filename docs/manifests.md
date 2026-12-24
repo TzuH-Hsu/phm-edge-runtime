@@ -229,8 +229,9 @@ of `current`:
 
 The working directory and the rest of the environment stay as the unit sets
 them. Before the application runs, the exit status tells what failed: `64` no
-`root_dir`, `65` invalid link, manifest, entrypoint or program file, `66`
-missing or unreadable link, package or manifest, `126` the program could not
+`root_dir`, `65` an invalid link, manifest, entrypoint or program file, `66`
+a link, package or manifest that is missing or cannot be opened, also because it
+is a symbolic link, `126` the program could not
 be executed. The reason is one line on standard error. The launcher does not
 check signatures; the supervisor does this before it starts the unit.
 
@@ -238,5 +239,8 @@ check signatures; the supervisor does this before it starts the unit.
 `restart` for the unit, `systemctl kill --kill-whom=main --signal=<signal>` to
 notify only its main process, and `systemctl show` to read `ActiveState` and
 `NRestarts`. A call returns when systemd has finished the job, so
-`TimeoutStartSec=` and `TimeoutStopSec=` of the unit bound it. Refused unit and
+`TimeoutStartSec=` and `TimeoutStopSec=` of the unit bound it. Success of a
+start means only that the launcher was executed: a launcher or application that
+exits right after it shows up in the status and the restart count. The signal
+needs systemd 252 or later. Refused unit and
 signal names never reach a command line.

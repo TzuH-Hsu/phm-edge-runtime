@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <gtest/gtest.h>
 
+#include <csignal>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -13,6 +14,7 @@
 #include "phm/runtime/channel/directory_channel.hpp"
 #include "phm/runtime/service/entrypoint.hpp"
 #include "posix/run_command.hpp"
+#include "support/invalid_entrypoints.hpp"
 
 namespace phm::runtime::service {
 namespace {
@@ -135,11 +137,9 @@ TEST_F(EntrypointTest, ReportsAMissingPackage) {
 
 TEST_F(EntrypointTest, RefusesAnEntrypointThatIsNotAListedNormalPath) {
   switch_to(3);
-  for (const auto* entrypoint :
-       {"null", "1", R"("")", R"("../escape")", R"("/bin/sh")", R"("./bin/run")", R"("bin/./run")",
-        R"("bin//run")", R"("bin/run/")", R"("bin/../bin/run")", R"("bin/other")"}) {
+  for (const auto& entrypoint : test::kInvalidEntrypoints) {
     SCOPED_TRACE(entrypoint);
-    write(installed(3) / "manifest.json", manifest(package(3), entrypoint));
+    write(installed(3) / "manifest.json", manifest(package(3), std::string{entrypoint}));
     expect_refused(Errc::parse_failed, 65);
   }
   write(installed(3) / "manifest.json", "{");
@@ -161,6 +161,18 @@ TEST_F(EntrypointTest, RefusesAProgramThatIsNotAFileOfThePackage) {
   fs::remove_all(run.parent_path());
   fs::create_directory_symlink("/bin", run.parent_path());
   expect_refused(Errc::parse_failed, 65);
+}
+
+TEST(RunCommandTest, EndsOnASignalThatTheCallerBlocks) {
+  sigset_t blocked{};
+  sigset_t previous{};
+  ASSERT_EQ(sigemptyset(&blocked), 0);
+  ASSERT_EQ(sigaddset(&blocked, SIGTERM), 0);
+  ASSERT_EQ(::pthread_sigmask(SIG_BLOCK, &blocked, &previous), 0);
+  const auto result = posix::run_command({"sh", "-c", "kill -TERM $$; exit 0"});
+  ASSERT_EQ(::pthread_sigmask(SIG_SETMASK, &previous, nullptr), 0);
+  ASSERT_FALSE(result);
+  EXPECT_NE(result.error().message.find("signal 15"), std::string::npos) << result.error().message;
 }
 
 TEST_F(EntrypointTest, LauncherReportsUsageAndAProgramThatCannotRun) {
