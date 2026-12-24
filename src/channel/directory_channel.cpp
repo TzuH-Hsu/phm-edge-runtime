@@ -163,16 +163,6 @@ Expected<PackageFiles> read_package(const fs::path& directory, const fs::path& p
   return files;
 }
 
-// Gives the synced file a second name. The staged copy stays intact until the
-// caller removes it, so an interrupted installation can start again.
-Expected<Done> link_file(const fs::path& from, const fs::path& to) {
-  std::error_code error;
-  if (fs::create_hard_link(from, to, error); error) {
-    return io_error("link", to, error);
-  }
-  return Done{};
-}
-
 // root and every directory below it that a listed path needs, parents first.
 std::set<fs::path> package_directories(const fs::path& root,
                                        const std::vector<std::string>& paths) {
@@ -240,12 +230,12 @@ Expected<std::unique_ptr<DirectoryChannel>> DirectoryChannel::open(
   if (!type) {
     return Unexpected{type.error()};
   }
-  if (type.value() == fs::file_type::not_found) {
-    if (const auto created = make_directory(channel->versions_); !created) {
-      return Unexpected{created.error()};
-    }
-  } else if (type.value() != fs::file_type::directory) {
+  if (type.value() != fs::file_type::not_found && type.value() != fs::file_type::directory) {
     return make_error(Errc::config_invalid, channel->versions_.string() + " is not a directory");
+  }
+  // Also when it exists: an earlier call may have stopped before it set the mode.
+  if (const auto created = make_directory(channel->versions_); !created) {
+    return Unexpected{created.error()};
   }
   for (const auto name : {kNewLink, kPartial}) {
     if (const auto removed = delete_tree(channel->options_.root_dir / name); !removed) {
@@ -325,14 +315,21 @@ Expected<Done> DirectoryChannel::install(const PackageRef& package, const fs::pa
   }
   if (installed.value()) {
     const auto existing = read_package(target, target, package, options_.kind);
-    if (!existing) {
-      return Unexpected{existing.error()};
-    }
-    if (existing.value().manifest != files.value().manifest) {
+    if (existing && existing.value().manifest != files.value().manifest) {
       return make_error(Errc::invalid_argument,
                         "another package is installed as " + package.directory_name());
     }
-    return Done{};
+    const auto running = running_package();
+    if (!running) {
+      return Unexpected{running.error()};
+    }
+    if (running.value() == package) {
+      return Done{};
+    }
+    // Only the staged copy was just verified. It stays until the switch is complete.
+    if (auto discarded = discard(package); !discarded) {
+      return discarded;
+    }
   }
 
   const auto cleared = clear_partial(options_.root_dir, package);
@@ -347,13 +344,13 @@ Expected<Done> DirectoryChannel::install(const PackageRef& package, const fs::pa
     }
   }
   for (const auto name : {kManifest, kSignature}) {
-    if (auto linked = link_file(staged / name, partial / name); !linked) {
-      return linked;
+    if (auto copied = link_ops_->copy_file(staged / name, partial / name); !copied) {
+      return copied;
     }
   }
   for (const auto& path : files.value().paths) {
-    if (auto linked = link_file(staged / kPayloads / path, partial / path); !linked) {
-      return linked;
+    if (auto copied = link_ops_->copy_file(staged / kPayloads / path, partial / path); !copied) {
+      return copied;
     }
   }
   for (const auto& directory : directories) {
@@ -416,13 +413,17 @@ Expected<Done> DirectoryChannel::remove(const PackageRef& package) {
   if (running.value() == package) {
     return make_error(Errc::invalid_argument, package.directory_name() + " is the current package");
   }
-  const auto directory = package_dir(package);
-  const auto installed = is_present(directory);
+  const auto installed = is_present(package_dir(package));
   if (!installed) {
     return Unexpected{installed.error()};
   }
-  if (!installed.value()) {
-    return Done{};
+  return installed.value() ? discard(package) : Done{};
+}
+
+Expected<Done> DirectoryChannel::discard(const PackageRef& package) {
+  // The switch away from this package may not have been synced yet.
+  if (auto synced = link_ops_->sync_directory(options_.root_dir); !synced) {
+    return synced;
   }
   // Take the final name away first, so an interrupted removal leaves no partial package.
   const auto cleared = clear_partial(options_.root_dir, package);
@@ -430,7 +431,7 @@ Expected<Done> DirectoryChannel::remove(const PackageRef& package) {
     return Unexpected{cleared.error()};
   }
   const auto& partial = cleared.value();
-  if (auto renamed = link_ops_->rename(directory, partial); !renamed) {
+  if (auto renamed = link_ops_->rename(package_dir(package), partial); !renamed) {
     return renamed;
   }
   if (auto synced = link_ops_->sync_directory(versions_); !synced) {

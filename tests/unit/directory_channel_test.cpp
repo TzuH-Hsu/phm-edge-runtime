@@ -36,6 +36,9 @@ class RecordingLinkOps final : public LinkOps {
  public:
   RecordingLinkOps(Steps& steps, fs::path root) : steps_{steps}, root_{std::move(root)} {}
 
+  Expected<Done> copy_file(const fs::path& from, const fs::path& to) override {
+    return step("copy " + shown(to), [&] { return posix_->copy_file(from, to); });
+  }
   Expected<Done> create_symlink(const fs::path& target, const fs::path& link) override {
     return step("symlink " + target.string() + " " + shown(link),
                 [&] { return posix_->create_symlink(target, link); });
@@ -188,6 +191,9 @@ TEST_F(DirectoryChannelTest, SwitchRenamesATemporaryLinkOverCurrent) {
   stage(kNew);
   ASSERT_TRUE(channel->switch_to(kNew));
   EXPECT_EQ(steps().log, (std::vector<std::string>{
+                             "copy .partial/example-model-2.2.0/manifest.json",
+                             "copy .partial/example-model-2.2.0/manifest.json.sig",
+                             "copy .partial/example-model-2.2.0/weights/model.bin",
                              "sync .partial/example-model-2.2.0",
                              "sync .partial/example-model-2.2.0/weights",
                              "rename .partial/example-model-2.2.0 versions/example-model-2.2.0",
@@ -206,7 +212,7 @@ TEST_F(DirectoryChannelTest, SwitchRenamesATemporaryLinkOverCurrent) {
 // GoogleTest assertion macros inflate the measured complexity.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_F(DirectoryChannelTest, InterruptedSwitchKeepsACompletePackageAndCanBeRepeated) {
-  constexpr std::size_t kSteps = 8;
+  constexpr std::size_t kSteps = 11;
   for (const bool restart : {false, true}) {
     for (std::size_t step = 1; step <= kSteps; ++step) {
       SCOPED_TRACE(testing::Message() << "step " << step << (restart ? ", restart" : ""));
@@ -247,6 +253,45 @@ TEST_F(DirectoryChannelTest, InstalledPackageDoesNotNeedItsStagedCopy) {
   expect_running(*channel, kOld);
   EXPECT_TRUE(channel->roll_back_to(kNew));
   expect_running(*channel, kNew);
+}
+
+// Staging accepts only files with one link, and writes to a staged file must
+// not reach the installed one.
+TEST_F(DirectoryChannelTest, InstalledFilesAreReadableCopies) {
+  const auto channel = open();
+  stage(kNew);
+  fs::permissions(staged(kNew) / "files/weights/model.bin", fs::perms::owner_read);
+  ASSERT_TRUE(channel->switch_to(kNew));
+  EXPECT_EQ(fs::hard_link_count(staged(kNew) / "manifest.json"), 1U);
+  EXPECT_EQ(fs::hard_link_count(staged(kNew) / "files/weights/model.bin"), 1U);
+  constexpr auto kReadable = fs::perms::owner_read | fs::perms::owner_write |
+                             fs::perms::group_read | fs::perms::others_read;
+  for (const auto* file : {"manifest.json", "manifest.json.sig", "weights/model.bin"}) {
+    EXPECT_EQ(fs::status(installed(kNew) / file).permissions(), kReadable) << file;
+  }
+}
+
+TEST_F(DirectoryChannelTest, StagedPackageReplacesADamagedInstalledCopy) {
+  const auto channel = open_with_old();
+  for (const auto* damaged : {"weights/model.bin", "manifest.json.sig", "manifest.json"}) {
+    SCOPED_TRACE(damaged);
+    stage(kNew);
+    ASSERT_TRUE(channel->switch_to(kNew));
+    ASSERT_TRUE(channel->roll_back_to(kOld));
+    write(installed(kNew) / damaged, "damaged");
+    ASSERT_TRUE(channel->switch_to(kNew));
+    expect_running(*channel, kNew);
+    expect_complete(kNew);
+    ASSERT_TRUE(channel->roll_back_to(kOld));
+  }
+}
+
+TEST_F(DirectoryChannelTest, OpenRepairsTheModeOfTheVersionsDirectory) {
+  fs::create_directory(root() / "versions");
+  fs::permissions(root() / "versions", fs::perms::owner_all);
+  ASSERT_NE(open(), nullptr);
+  EXPECT_NE(fs::status(root() / "versions").permissions() & fs::perms::others_exec,
+            fs::perms::none);
 }
 
 TEST_F(DirectoryChannelTest, PackagesWithTheSameVersionStaySeparate) {
@@ -370,7 +415,7 @@ TEST_F(DirectoryChannelTest, RemovesOnlyPackagesThatAreNotCurrent) {
   stage(kNew);
   ASSERT_TRUE(channel->switch_to(kNew));
   steps() = {};
-  steps().fail_at = 2;
+  steps().fail_at = 3;
   expect_error(channel->remove(kOld), Errc::io_failed);
   EXPECT_FALSE(fs::exists(installed(kOld)));
   steps() = {};

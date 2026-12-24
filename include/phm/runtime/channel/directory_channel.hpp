@@ -20,6 +20,9 @@ namespace phm::runtime::channel {
 class LinkOps {
  public:
   virtual ~LinkOps() = default;
+  // Copies a regular file to the new file `to`, readable by everyone, and syncs it.
+  [[nodiscard]] virtual Expected<Done> copy_file(const std::filesystem::path& from,
+                                                 const std::filesystem::path& to) = 0;
   // symlink(2): link -> target. target is stored as given (relative).
   [[nodiscard]] virtual Expected<Done> create_symlink(const std::filesystem::path& target,
                                                       const std::filesystem::path& link) = 0;
@@ -62,8 +65,10 @@ class DirectoryChannel final : public update::Channel {
   [[nodiscard]] const std::string& name() const override;
   [[nodiscard]] ChannelKind kind() const override;
 
-  // Installs the staged package, unless it is already installed, and points
-  // current at it. A failure before current is replaced leaves the old link in
+  // Copies the staged package into versions/ and points current at it. It
+  // replaces an installed copy, which may be damaged or signed by a retired
+  // key, unless that is the current package. Without a staged copy it uses the
+  // installed one. A failure before current is replaced leaves the old link in
   // place. If the directory sync after the replacement fails, the result is
   // io_failed and the new link is visible, but may not survive a power loss.
   // In both cases the same call can be repeated, also after a restart.
@@ -87,6 +92,8 @@ class DirectoryChannel final : public update::Channel {
 
   [[nodiscard]] Expected<Done> install(const PackageRef& package,
                                        const std::filesystem::path& staged);
+  // Deletes an installed package that is not current.
+  [[nodiscard]] Expected<Done> discard(const PackageRef& package);
   [[nodiscard]] Expected<Done> point_current_at(const PackageRef& package);
 
   DirectoryChannelOptions options_;
