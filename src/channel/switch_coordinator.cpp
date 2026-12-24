@@ -209,7 +209,8 @@ Expected<bool> SwitchCoordinator::verify(Turn& turn, DirectoryChannel& channel,
 }
 
 Expected<Done> SwitchCoordinator::reject(Turn& turn, DirectoryChannel& channel,
-                                         const PackageRef& package, InstalledPackageState state) {
+                                         const PackageRef& package,
+                                         InstalledPackageState state) const {
   const auto running = channel.running_package();
   if (!running) {
     return Unexpected{running.error()};
@@ -256,7 +257,7 @@ Expected<Done> SwitchCoordinator::reject(Turn& turn, DirectoryChannel& channel,
 
 Expected<bool> SwitchCoordinator::select(Turn& turn, DirectoryChannel& channel,
                                          const PackageRef& package) {
-  const auto verified = verify(turn, channel, package);
+  auto verified = verify(turn, channel, package);
   if (!verified || !verified.value()) {
     return verified;
   }
@@ -477,7 +478,7 @@ Expected<CoordinatorReport> SwitchCoordinator::settle(Turn turn, std::string_vie
 }
 
 Expected<CoordinatorReport> SwitchCoordinator::refuse(CoordinatorReport report,
-                                                      const std::vector<std::string>& unfit) {
+                                                      const std::vector<std::string>& unfit) const {
   if (const auto stopped = dependencies_.services.get().stop(settings_.application_unit);
       !stopped) {
     return Unexpected{stopped.error()};
@@ -540,7 +541,7 @@ Expected<CoordinatorReport> SwitchCoordinator::release(CoordinatorReport report,
   return report;
 }
 
-Expected<Done> SwitchCoordinator::run_application(bool signal_is_enough) {
+Expected<Done> SwitchCoordinator::run_application(bool signal_is_enough) const {
   auto& services = dependencies_.services.get();
   const auto& unit = settings_.application_unit;
   const bool changed =

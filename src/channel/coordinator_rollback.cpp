@@ -8,7 +8,6 @@
 namespace phm::runtime::channel {
 namespace {
 
-using state::ChannelRecord;
 using state::ChannelState;
 using state::StateDocument;
 
@@ -57,7 +56,7 @@ Expected<Done> SwitchCoordinator::sync_current(DirectoryChannel& channel,
 }
 
 Expected<Done> SwitchCoordinator::replace_dependency_reason(const std::string& channel,
-                                                            ResultCode reason) {
+                                                            ResultCode reason) const {
   return done_or_error(dependencies_.store.get().update(
       [&](const StateDocument& current) -> Expected<StateDocument> {
         auto next = current;
@@ -93,7 +92,7 @@ Expected<Done> SwitchCoordinator::begin_rollback(Turn& turn, DirectoryChannel& c
 
 Expected<Done> SwitchCoordinator::record_rollbacks(const PackageCombination& running,
                                                    const PackageCombination& wanted,
-                                                   ResultCode code) {
+                                                   ResultCode code) const {
   return done_or_error(dependencies_.store.get().update(
       [&](const StateDocument& current) -> Expected<StateDocument> {
         auto next = current;
@@ -114,7 +113,7 @@ Expected<Done> SwitchCoordinator::record_rollbacks(const PackageCombination& run
 }
 
 Expected<Done> SwitchCoordinator::record_failure(const DirectoryChannel& channel,
-                                                 ResultCode reason) {
+                                                 ResultCode reason) const {
   const auto running = channel.running_package();
   if (!running) {
     return Unexpected{running.error()};
@@ -164,34 +163,53 @@ Expected<Done> SwitchCoordinator::finish_rollback(Turn& turn, DirectoryChannel& 
       return synced;
     }
   } else {
-    // Verified in this call, right before the link moves.
-    auto selected = select(turn, channel, *to);
-    while (selected && !selected.value()) {
-      auto other = choose(turn, channel, from);
-      if (!other) {
-        return Unexpected{other.error()};
-      }
-      to = std::move(other).value();
-      if (!to) {
-        // settle() keeps a package that failed from running.
-        return is_rollback_reason(code) ? record_failure(channel, code)
-                                        : forget_rollback(channel.name());
-      }
-      if (auto recorded = record_rollbacks({{channel.name(), from}}, {{channel.name(), to}}, code);
-          !recorded) {
-        return recorded;
-      }
-      selected = select(turn, channel, *to);
-    }
+    auto selected = select_target(turn, channel, from, *to, code);
     if (!selected) {
       return Unexpected{selected.error()};
     }
+    to = std::move(selected).value();
+  }
+  if (!to) {
+    // settle() keeps a package that failed from running.
+    return is_rollback_reason(code) ? record_failure(channel, code)
+                                    : forget_rollback(channel.name());
   }
   return commit_rollback(turn, channel,
                          {.channel = channel.name(), .from = from, .to = *to, .code = code});
 }
 
-Expected<Done> SwitchCoordinator::forget_rollback(const std::string& channel) {
+Expected<std::optional<PackageRef>> SwitchCoordinator::select_target(Turn& turn,
+                                                                     DirectoryChannel& channel,
+                                                                     const PackageRef& from,
+                                                                     const PackageRef& recorded,
+                                                                     ResultCode code) {
+  std::optional target{recorded};
+  while (target) {
+    // Verified in this call, right before the link moves.
+    const auto selected = select(turn, channel, *target);
+    if (!selected) {
+      return Unexpected{selected.error()};
+    }
+    if (selected.value()) {
+      break;
+    }
+    auto other = choose(turn, channel, from);
+    if (!other) {
+      return other;
+    }
+    target = std::move(other).value();
+    if (target) {
+      const auto written =
+          record_rollbacks({{channel.name(), from}}, {{channel.name(), target}}, code);
+      if (!written) {
+        return Unexpected{written.error()};
+      }
+    }
+  }
+  return target;
+}
+
+Expected<Done> SwitchCoordinator::forget_rollback(const std::string& channel) const {
   return done_or_error(dependencies_.store.get().update(
       [&](const StateDocument& current) -> Expected<StateDocument> {
         auto next = current;

@@ -132,10 +132,12 @@ class FakeServices final : public service::ServiceManager {
   ActiveState state_ = ActiveState::active;
 };
 
+// NOLINTBEGIN(bugprone-throwing-static-initialization,cert-err58-cpp)
 const Strings kRestart{"restart app.service"};
 const Strings kReload{"signal app.service SIGHUP"};
 const Strings kStart{"start app.service"};
 const Strings kStop{"stop app.service"};
+// NOLINTEND(bugprone-throwing-static-initialization,cert-err58-cpp)
 
 class SwitchCoordinatorTest : public ::testing::Test {
  protected:
@@ -207,8 +209,8 @@ class SwitchCoordinatorTest : public ::testing::Test {
                : InstalledPackageState::damaged;
   }
 
-  void sign(const DirectoryChannel& channel, const PackageRef& package,
-            std::string_view signature) const {
+  static void sign(const DirectoryChannel& channel, const PackageRef& package,
+                   std::string_view signature) {
     write(channel.package_dir(package) / "manifest.json.sig", signature);
   }
 
@@ -237,7 +239,9 @@ class SwitchCoordinatorTest : public ::testing::Test {
     write(root / "manifest.json.sig", "signature");
     if (fixture.starts_with("app")) {
       write(payloads / "bin/example-app", "");
-      fs::permissions(payloads / "bin/example-app", fs::perms{0755});
+      fs::permissions(payloads / "bin/example-app",
+                      fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
+                          fs::perms::others_read | fs::perms::others_exec);
     } else {
       write(payloads / "model.bin", "");
     }
@@ -786,6 +790,8 @@ TEST_F(SwitchCoordinatorTest, AStateWithoutNamesUsesTheOnlyPackageOfThatVersion)
   EXPECT_EQ(running(*app_), app("1.1.0"));
 }
 
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_F(SwitchCoordinatorTest, AConfirmationKeepsTheCurrentAndThePreviousPackage) {
   for (const auto* const version : {"2.0.0", "2.1.0", "2.2.0"}) {
     install(model(version), "model-2.0.0");
