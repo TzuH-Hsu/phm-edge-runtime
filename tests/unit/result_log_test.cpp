@@ -22,6 +22,7 @@ StateDocument append(const StateDocument& document, ResultCode code) {
 
 std::vector<std::uint64_t> ids(const StateDocument& document) {
   std::vector<std::uint64_t> found;
+  found.reserve(document.unacknowledged_results.size());
   for (const auto& record : document.unacknowledged_results) {
     found.push_back(record.id);
   }
@@ -67,6 +68,8 @@ TEST(ResultLogTest, AnAcknowledgementDropsTheRecordsUpToItsId) {
   EXPECT_EQ(ResultLog::acknowledge(acknowledged, 4), acknowledged) << "never issued";
 }
 
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST(ResultLogTest, TheDetailMatchesTheCode) {
   const auto append_with = [](ResultCode code, std::optional<std::string> detail) {
     return ResultLog::append(StateDocument{},
