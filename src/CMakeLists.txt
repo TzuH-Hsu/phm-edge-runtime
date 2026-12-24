@@ -17,7 +17,9 @@ add_library(phm_edge_runtime STATIC
   package_ref.cpp
   result_code.cpp
   service/validation.cpp
+  state/blocklist.cpp
   state/file_ops.cpp
+  state/result_log.cpp
   state/resume.cpp
   state/state_document.cpp
   state/state_store.cpp

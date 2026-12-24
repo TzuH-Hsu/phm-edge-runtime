@@ -74,6 +74,14 @@ take precedence. Update the existing `health` record inside
 [shipped versions fixture](../tests/fixtures/state/shipped_versions.json)
 shows how to declare a shipped version or an empty channel for initialisation.
 
+`ResultLog` and `Blocklist` change a document inside `StateStore::update`. A
+result stays in the log until the caller passes the server's acknowledgement,
+and its ID is never used again. Append a final result, add its blocklist entry
+and change the channel in the same update. A package is blocked by channel,
+artifact ID and version after a failed trial, a manual rollback, or a rejected
+signature, channel, manifest or hash. Incompatible, too old and unavailable
+packages are not blocked, because the same package can be right later.
+
 `plan_resume` maps a saved record to a recovery action. An image switch with
 any saved boot marker field delegates resolution to the image handler. With
 all marker fields absent or null, the handler re-verifies the staged bundle
