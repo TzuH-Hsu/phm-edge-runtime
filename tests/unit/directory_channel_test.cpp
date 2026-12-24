@@ -21,9 +21,12 @@ namespace {
 
 namespace fs = std::filesystem;
 
+// Only running out of memory could make these throw.
+// NOLINTBEGIN(bugprone-throwing-static-initialization,cert-err58-cpp)
 const PackageRef kOld{.name = "example-model", .version = {.major = 2, .minor = 1, .patch = 0}};
 const PackageRef kNew{.name = "example-model", .version = {.major = 2, .minor = 2, .patch = 0}};
 const PackageRef kOther{.name = "other-model", .version = {.major = 2, .minor = 2, .patch = 0}};
+// NOLINTEND(bugprone-throwing-static-initialization,cert-err58-cpp)
 
 // What the fake file system steps did, and the call that has to fail.
 struct Steps {

@@ -176,6 +176,33 @@ std::set<fs::path> package_directories(const fs::path& root,
   return directories;
 }
 
+// Writes the package's files, without the staging-only files/ level, and syncs them.
+Expected<Done> copy_package(LinkOps& link_ops, const fs::path& staged,
+                            const std::vector<std::string>& paths, const fs::path& target) {
+  const auto directories = package_directories(target, paths);
+  for (const auto& directory : directories) {
+    if (auto created = make_directory(directory); !created) {
+      return created;
+    }
+  }
+  for (const auto name : {kManifest, kSignature}) {
+    if (auto copied = link_ops.copy_file(staged / name, target / name); !copied) {
+      return copied;
+    }
+  }
+  for (const auto& path : paths) {
+    if (auto copied = link_ops.copy_file(staged / kPayloads / path, target / path); !copied) {
+      return copied;
+    }
+  }
+  for (const auto& directory : directories) {
+    if (auto synced = link_ops.sync_directory(directory); !synced) {
+      return synced;
+    }
+  }
+  return Done{};
+}
+
 // Makes <root>/.partial ready for a new entry with this name.
 Expected<fs::path> clear_partial(const fs::path& root, const PackageRef& package) {
   const auto parent = root / kPartial;
@@ -337,26 +364,8 @@ Expected<Done> DirectoryChannel::install(const PackageRef& package, const fs::pa
     return Unexpected{cleared.error()};
   }
   const auto& partial = cleared.value();
-  const auto directories = package_directories(partial, files.value().paths);
-  for (const auto& directory : directories) {
-    if (auto created = make_directory(directory); !created) {
-      return created;
-    }
-  }
-  for (const auto name : {kManifest, kSignature}) {
-    if (auto copied = link_ops_->copy_file(staged / name, partial / name); !copied) {
-      return copied;
-    }
-  }
-  for (const auto& path : files.value().paths) {
-    if (auto copied = link_ops_->copy_file(staged / kPayloads / path, partial / path); !copied) {
-      return copied;
-    }
-  }
-  for (const auto& directory : directories) {
-    if (auto synced = link_ops_->sync_directory(directory); !synced) {
-      return synced;
-    }
+  if (auto copied = copy_package(*link_ops_, staged, files.value().paths, partial); !copied) {
+    return copied;
   }
   return link_ops_->rename(partial, target);
 }
