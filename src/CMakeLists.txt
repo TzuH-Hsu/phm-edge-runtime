@@ -14,6 +14,7 @@ add_library(phm_edge_runtime STATIC
   clock.cpp
   config/settings.cpp
   error.cpp
+  package_ref.cpp
   result_code.cpp
   service/validation.cpp
   update/command_source.cpp
