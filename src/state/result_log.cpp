@@ -8,13 +8,19 @@ namespace phm::runtime::state {
 namespace {
 
 constexpr std::string_view kFrozen = "frozen";
+constexpr std::string_view kLocalCopy = "local_copy";
+
+bool detail_matches(ResultCode code, const std::optional<std::string>& detail) {
+  if (code == ResultCode::rolled_back) {
+    return detail == kFrozen;
+  }
+  return !detail || (code == ResultCode::rejected_manifest && detail == kLocalCopy);
+}
 
 }  // namespace
 
 Expected<StateDocument> ResultLog::append(StateDocument document, NewResult result, WallTime at) {
-  const bool matches =
-      result.code == ResultCode::rolled_back ? result.detail == kFrozen : !result.detail;
-  if (!matches) {
+  if (!detail_matches(result.code, result.detail)) {
     return make_error(Errc::invalid_argument, "the detail does not match the result code " +
                                                   std::string{to_string(result.code)});
   }

@@ -67,7 +67,7 @@ TEST(ResultLogTest, AnAcknowledgementDropsTheRecordsUpToItsId) {
   EXPECT_EQ(ResultLog::acknowledge(acknowledged, 4), acknowledged) << "never issued";
 }
 
-TEST(ResultLogTest, OnlyRolledBackHasADetail) {
+TEST(ResultLogTest, TheDetailMatchesTheCode) {
   const auto append_with = [](ResultCode code, std::optional<std::string> detail) {
     return ResultLog::append(StateDocument{},
                              {.channel = "image",
@@ -80,9 +80,13 @@ TEST(ResultLogTest, OnlyRolledBackHasADetail) {
   const auto frozen = append_with(ResultCode::rolled_back, "frozen");
   ASSERT_TRUE(frozen);
   EXPECT_EQ(frozen.value().unacknowledged_results.front().detail, "frozen");
+  EXPECT_TRUE(append_with(ResultCode::rejected_manifest, {}));
+  EXPECT_TRUE(append_with(ResultCode::rejected_manifest, "local_copy"));
   for (const auto& refused :
        {append_with(ResultCode::rolled_back, {}), append_with(ResultCode::rolled_back, "other"),
-        append_with(ResultCode::applied, "frozen")}) {
+        append_with(ResultCode::applied, "frozen"),
+        append_with(ResultCode::rejected_signature, "local_copy"),
+        append_with(ResultCode::rejected_manifest, "frozen")}) {
     ASSERT_FALSE(refused);
     EXPECT_EQ(refused.error().code, Errc::invalid_argument);
   }
