@@ -3,7 +3,9 @@
 
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <ranges>
 #include <set>
 #include <string_view>
 #include <system_error>
@@ -335,6 +337,24 @@ Expected<std::optional<PackageRef>> DirectoryChannel::running_package() const {
     }
   }
   return mismatch(link, "does not point at versions/NAME-MAJOR.MINOR.PATCH");
+}
+
+Expected<std::vector<PackageRef>> DirectoryChannel::retained_packages() const {
+  std::vector<PackageRef> packages;
+  std::error_code error;
+  for (auto entry = fs::directory_iterator{versions_, error};
+       !error && entry != fs::directory_iterator{}; entry.increment(error)) {
+    if (auto package = PackageRef::parse_directory_name(entry->path().filename().native())) {
+      packages.push_back(*std::move(package));
+    }
+  }
+  if (error) {
+    return io_error("list", versions_, error);
+  }
+  std::ranges::sort(packages, [](const PackageRef& left, const PackageRef& right) {
+    return left.version != right.version ? left.version > right.version : left.name < right.name;
+  });
+  return packages;
 }
 
 Expected<Done> DirectoryChannel::switch_to(const PackageRef& staged) {

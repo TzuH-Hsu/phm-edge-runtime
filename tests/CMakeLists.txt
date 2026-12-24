@@ -127,6 +127,14 @@ phm_runtime_add_unit_test(directory_channel_test
   LIBS phm_edge_runtime::phm_edge_runtime
 )
 
+phm_runtime_add_unit_test(switch_coordinator_test
+  SOURCES unit/switch_coordinator_test.cpp
+  LIBS phm_edge_runtime::phm_edge_runtime
+)
+target_compile_definitions(switch_coordinator_test PRIVATE
+  PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+target_include_directories(switch_coordinator_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+
 phm_runtime_add_unit_test(service_manager_test
   SOURCES unit/service_manager_test.cpp
   LIBS phm_edge_runtime::phm_edge_runtime

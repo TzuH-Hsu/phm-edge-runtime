@@ -46,6 +46,24 @@ FileDescriptor open_entry(int parent, const char* name, int flags) {
   })};
 }
 
+struct Root {
+  fs::path path;
+  FileDescriptor directory;
+};
+
+Expected<Root> open_root(const config::ChannelSettings& channel) {
+  if (!channel.root_dir || channel.root_dir->empty() ||
+      channel.root_dir->native().find('\0') != std::string::npos) {
+    return channel_error(Errc::invalid_argument, channel, channel.root_dir.value_or("<unset>"),
+                         "expected a configured directory root");
+  }
+  auto directory = open_entry(AT_FDCWD, channel.root_dir->c_str(), O_DIRECTORY);
+  if (directory.get() == -1) {
+    return io_error(channel, *channel.root_dir, errno);
+  }
+  return Root{.path = *channel.root_dir, .directory = std::move(directory)};
+}
+
 Expected<std::optional<PackageRef>> current_package(int root,
                                                     const config::ChannelSettings& channel,
                                                     const fs::path& current) {
@@ -143,28 +161,32 @@ Expected<verify::Manifest> load_manifest(int root, const config::ChannelSettings
 
 Expected<std::optional<verify::Manifest>> read_active_manifest(
     const config::ChannelSettings& channel) {
-  if (!channel.root_dir || channel.root_dir->empty() ||
-      channel.root_dir->native().find('\0') != std::string::npos) {
-    return channel_error(Errc::invalid_argument, channel, channel.root_dir.value_or("<unset>"),
-                         "expected a configured directory root");
+  const auto root = open_root(channel);
+  if (!root) {
+    return Unexpected{root.error()};
   }
-  const auto& root_path = *channel.root_dir;
-  const auto root = open_entry(AT_FDCWD, root_path.c_str(), O_DIRECTORY);
-  if (root.get() == -1) {
-    return io_error(channel, root_path, errno);
-  }
-  const auto package = current_package(root.get(), channel, root_path / "current");
+  const auto& root_path = root.value().path;
+  const auto package = current_package(root.value().directory.get(), channel, root_path / "current");
   if (!package) {
     return Unexpected{package.error()};
   }
   if (!package.value()) {
     return std::optional<verify::Manifest>{};
   }
-  auto manifest = load_manifest(root.get(), channel, root_path, *package.value());
+  auto manifest = load_manifest(root.value().directory.get(), channel, root_path, *package.value());
   if (!manifest) {
     return Unexpected{manifest.error()};
   }
   return std::optional{std::move(manifest).value()};
+}
+
+Expected<verify::Manifest> read_package_manifest(const config::ChannelSettings& channel,
+                                                 const PackageRef& package) {
+  const auto root = open_root(channel);
+  if (!root) {
+    return Unexpected{root.error()};
+  }
+  return load_manifest(root.value().directory.get(), channel, root.value().path, package);
 }
 
 Expected<ApplicationDeclaration> application_declaration(std::string channel,

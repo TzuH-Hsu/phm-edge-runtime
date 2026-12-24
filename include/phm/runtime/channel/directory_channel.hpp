@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "phm/runtime/channel_kind.hpp"
 #include "phm/runtime/error.hpp"
@@ -85,6 +86,10 @@ class DirectoryChannel final : public update::Channel {
   [[nodiscard]] Expected<Done> remove(const PackageRef& package) override;
   // The package current points at; empty when there is no current link.
   [[nodiscard]] Expected<std::optional<PackageRef>> running_package() const override;
+
+  // The packages in versions/, from the highest version to the lowest, then by
+  // name. Entries whose name is not a package directory name are left out.
+  [[nodiscard]] Expected<std::vector<PackageRef>> retained_packages() const;
 
   // <root_dir>/versions/<name>-<version>, whether or not it exists.
   [[nodiscard]] std::filesystem::path package_dir(const PackageRef& package) const;
