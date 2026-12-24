@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "phm/runtime/channel/directory_channel.hpp"
+
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -14,8 +16,6 @@
 #include <system_error>
 #include <utility>
 #include <vector>
-
-#include "phm/runtime/channel/directory_channel.hpp"
 
 namespace phm::runtime::channel {
 namespace {

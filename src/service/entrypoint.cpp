@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "phm/runtime/service/entrypoint.hpp"
+
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <variant>
 
 #include "compat/active_input.hpp"
-#include "phm/runtime/service/entrypoint.hpp"
 #include "phm/runtime/verify/manifest_checks.hpp"
 #include "verify/staged_files.hpp"
 

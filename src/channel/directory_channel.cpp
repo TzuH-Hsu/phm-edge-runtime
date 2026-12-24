@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "phm/runtime/channel/directory_channel.hpp"
+
 #include <sys/stat.h>
 
 #include <cstdint>
@@ -8,7 +10,6 @@
 #include <utility>
 #include <vector>
 
-#include "phm/runtime/channel/directory_channel.hpp"
 #include "phm/runtime/state/state_store.hpp"
 #include "phm/runtime/verify/manifest.hpp"
 #include "phm/runtime/verify/manifest_checks.hpp"

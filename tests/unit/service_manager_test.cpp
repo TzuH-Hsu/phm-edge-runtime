@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "phm/runtime/service/service_manager.hpp"
+
 #include <gtest/gtest.h>
 
 #include <cstdlib>
@@ -7,8 +9,6 @@
 #include <iterator>
 #include <string>
 #include <system_error>
-
-#include "phm/runtime/service/service_manager.hpp"
 
 namespace phm::runtime::service {
 namespace {
