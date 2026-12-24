@@ -44,6 +44,7 @@ TEST(ManifestParseTest, ReadsApplicationFieldsAndOrderedFiles) {
   ASSERT_TRUE(result);
   const auto& manifest = result.value();
   EXPECT_EQ(manifest.channel, "app");
+  EXPECT_EQ(manifest.name, "example-app");
   EXPECT_EQ(manifest.version, (Version{1, 4, 0}));
   EXPECT_EQ(manifest.min_upgrade_from, (Version{1, 3, 0}));
   ASSERT_EQ(manifest.files.size(), 2);
@@ -70,6 +71,7 @@ TEST(ManifestParseTest, ReadsModelPayloadWithoutExpectedSizeOrApplicationAliases
   ASSERT_TRUE(result);
   const auto& manifest = result.value();
   EXPECT_EQ(manifest.channel, "model");
+  EXPECT_EQ(manifest.name, "example-model");
   EXPECT_EQ(manifest.version, (Version{2, 2, 0}));
   EXPECT_EQ(manifest.min_upgrade_from, std::nullopt);
   ASSERT_EQ(manifest.files.size(), 1);
@@ -112,6 +114,21 @@ TEST(ManifestParseTest, RejectsIllTypedModelFieldsAndUpgradeVersion) {
                  ChannelKind::model, Errc::parse_failed, "min_upgrade_from");
   expect_failure(changed(fixture, R"("path": "model.bin")", R"("path": null)"), ChannelKind::model,
                  Errc::parse_failed, "model.path");
+}
+
+TEST(ManifestParseTest, RequiresAReleaseNameThatIsOnePathComponent) {
+  const auto app = read_fixture("application-valid.json");
+  const auto model = read_fixture("model-valid.json");
+  expect_failure(changed(app, R"("name": "example-app",)", ""), ChannelKind::application,
+                 Errc::parse_failed, "name");
+  expect_failure(changed(model, R"("model_id": "example-model",)", ""), ChannelKind::model,
+                 Errc::parse_failed, "model.model_id");
+  for (const std::string_view name : {R"("")", R"("..")", R"("a/b")", "1", "null"}) {
+    expect_failure(changed(app, R"("example-app")", name), ChannelKind::application,
+                   Errc::parse_failed, "name");
+    expect_failure(changed(model, R"("example-model")", name), ChannelKind::model,
+                   Errc::parse_failed, "model.model_id");
+  }
 }
 
 TEST(ManifestParseTest, PreservesOptionalRawApplicationFields) {

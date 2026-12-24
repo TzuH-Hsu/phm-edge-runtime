@@ -40,8 +40,10 @@ CheckContext application(const std::filesystem::path& directory) {
   return {.channel = "stable",
           .kind = ChannelKind::application,
           .artifact_id = "example-id",
+          .target_name = "example-app",
           .target_version = {.major = 1, .minor = 4, .patch = 0},
           .current = Version{.major = 1, .minor = 3, .patch = 0},
+          .current_name = "example-app",
           .floor = Version{.major = 1, .minor = 3, .patch = 0},
           .is_blocklisted =
               [](const Version& version) {
@@ -54,8 +56,10 @@ CheckContext model(const std::filesystem::path& directory) {
   return {.channel = "production",
           .kind = ChannelKind::model,
           .artifact_id = "example-model-id",
+          .target_name = "example-model",
           .target_version = {.major = 2, .minor = 2, .patch = 0},
           .current = Version{.major = 2, .minor = 1, .patch = 0},
+          .current_name = "example-model",
           .floor = Version{.major = 2, .minor = 1, .patch = 0},
           .is_blocklisted = [](const Version&) { return false; },
           .files_dir = directory};
@@ -221,6 +225,48 @@ TEST_F(ManifestChecksTest, EachVersionPolicyReturnsItsOwnResult) {
   EXPECT_EQ(no_action.status, CheckStatus::no_action);
   EXPECT_FALSE(no_action.code);
   EXPECT_FALSE(no_action.is_final());
+}
+
+TEST_F(ManifestChecksTest, SignedNameMustEqualTheTargetName) {
+  auto context = model(files);
+  context.target_name = "other-model";
+  EXPECT_EQ(check(model_checker, fixture("model-valid.json"), context).code,
+            ResultCode::rejected_manifest);
+  auto app = application(files);
+  app.target_name = "other-app";
+  EXPECT_EQ(check(app_checker, fixture("application-valid.json"), app).code,
+            ResultCode::rejected_manifest);
+}
+
+TEST_F(ManifestChecksTest, OnlyTheSameArtifactIsNoAction) {
+  auto context = model(files);
+  context.current = context.target_version;
+  EXPECT_EQ(check(model_checker, fixture("model-valid.json"), context).status,
+            CheckStatus::no_action);
+
+  context.current_name = "other-model";  // the same version of another package
+  EXPECT_EQ(check(model_checker, fixture("model-valid.json"), context).status, CheckStatus::passed);
+
+  context = model(files);
+  context.current_artifact_id = context.artifact_id;
+  EXPECT_EQ(check(model_checker, fixture("model-valid.json"), context).status,
+            CheckStatus::no_action);
+}
+
+TEST_F(ManifestChecksTest, MinimumUpgradeAppliesWithinOnePackageName) {
+  auto manifest = fixture("model-valid.json");
+  manifest.at("min_upgrade_from") = "2.1.1";
+  auto context = model(files);
+  EXPECT_EQ(check(model_checker, manifest, context).code, ResultCode::rejected_upgrade_path);
+  context.current_name = "other-model";
+  EXPECT_EQ(check(model_checker, manifest, context).status, CheckStatus::passed);
+
+  context.current_name.reset();
+  const std::string bytes = manifest.dump();
+  const auto held =
+      model_checker.check_before_download(std::as_bytes(std::span(bytes)), {}, context);
+  ASSERT_FALSE(held);
+  EXPECT_EQ(held.error().code, Errc::not_found);
 }
 
 // GoogleTest assertion macros inflate the measured complexity.
@@ -534,6 +580,7 @@ TEST_F(ManifestChecksTest, BundleUsesSignedCompatibilityAndVersionBeforeInstall)
   const CheckContext context{.channel = "stable-image",
                              .kind = ChannelKind::image,
                              .artifact_id = "example-bundle-id",
+                             .target_name = "example-image",
                              .target_version = {.major = 4, .minor = 1, .patch = 0},
                              .current = Version{.major = 4, .minor = 0, .patch = 0},
                              .floor = Version{.major = 4, .minor = 0, .patch = 0},

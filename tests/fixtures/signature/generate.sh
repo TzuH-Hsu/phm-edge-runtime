@@ -135,6 +135,7 @@ cat > manifest.json <<'JSON'
   "min_upgrade_from": null,
   "runtime_contract": 3,
   "model": {
+    "model_id": "example-model",
     "version": "2.2.0",
     "path": "model.bin",
     "sha256": "88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589"

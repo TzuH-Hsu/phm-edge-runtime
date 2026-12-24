@@ -21,7 +21,7 @@ namespace phm::runtime::verify {
 
 enum class CheckStatus : std::uint8_t {
   passed,      // every step run so far passed; go on
-  no_action,   // the target equals the current version: nothing starts, no result is recorded
+  no_action,   // the target is the current artifact: nothing starts, no result is recorded
   redownload,  // step 4, first mismatch: fetch `path` again from byte zero, then check again
   rejected,    // final: `code` holds the rejected_* result code
 };
@@ -54,10 +54,18 @@ struct CheckContext {
   std::string channel;  // configured channel name (the target channel)
   ChannelKind kind{};
   std::string artifact_id;  // update::ChannelTarget::artifact_id (#1)
+  std::string target_name;  // update::ChannelTarget::name (#1); the signed name must equal it
   Version
       target_version;  // update::ChannelTarget::version (#1); the manifest's version must equal it
   std::optional<Version> current;  // running version; empty when the channel has none
-  std::optional<Version> floor;    // the channel's version floor (#52); empty when none
+  // Identity of the running version. Versions compare only between packages
+  // with the same name, so a minimum upgrade version needs the current name.
+  // Defaults support partial aggregate initialization.
+  // NOLINTBEGIN(readability-redundant-member-init)
+  std::optional<std::string> current_name{};
+  std::optional<std::string> current_artifact_id{};
+  // NOLINTEND(readability-redundant-member-init)
+  std::optional<Version> floor;  // version floor of target_name (#52); empty when none
   // Must be set. Bind the lookup to this channel and artifact_id, and
   // use the supplied version to complete the blocklist identity.
   std::function<bool(const Version&)> is_blocklisted;
