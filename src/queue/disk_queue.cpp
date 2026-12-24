@@ -18,6 +18,11 @@ namespace {
 using std::chrono::milliseconds;
 using std::chrono::steady_clock;
 
+// Each statement waits at most this long for a lock held by another connection,
+// then fails with SQLITE_BUSY. Writes wait while holding write_mutex, so queued
+// writes wait one after another.
+constexpr int kBusyTimeoutMs = 1000;
+
 // wait_for_items() waits in slices of at most this length, so a very long
 // timeout never reaches the clock's limits.
 constexpr auto kMaxWaitSlice = std::chrono::hours{1};
@@ -127,6 +132,30 @@ class Statement {
   sqlite3_stmt* stmt_ = nullptr;
   int rc_ = SQLITE_OK;
 };
+
+Watermark watermark_from_row(const Statement& stmt) {
+  Watermark mark;
+  mark.item_count =
+      static_cast<std::int32_t>(std::min<std::int64_t>(stmt.int64_at(0), kMaxItemCount));
+  mark.payload_bytes = stmt.int64_at(1);
+  if (const auto oldest = stmt.optional_int64_at(2)) {
+    mark.oldest = from_ms(*oldest);
+  }
+  return mark;
+}
+
+DropRecord drop_record_from_row(const Statement& stmt, int first_column, bool full) {
+  DropRecord record;
+  record.full = full;
+  record.dropped_total = stmt.int64_at(first_column);
+  if (const auto from = stmt.optional_int64_at(first_column + 1)) {
+    record.dropped_from = from_ms(*from);
+  }
+  if (const auto to = stmt.optional_int64_at(first_column + 2)) {
+    record.dropped_to = from_ms(*to);
+  }
+  return record;
+}
 
 // BEGIN IMMEDIATE on construction; rolls back on destruction unless committed.
 class WriteTransaction {
@@ -259,7 +288,7 @@ bool delete_item(sqlite3* db, std::int64_t seq) {
   return stmt.run();
 }
 
-QueueResult<Connection> open_connection(const std::string& file, int flags) {
+QueueResult<Connection> open_connection(const std::string& file, int flags, int busy_timeout_ms) {
   sqlite3* raw = nullptr;
   const int rc = sqlite3_open_v2(file.c_str(), &raw, flags, nullptr);
   Connection db{raw};
@@ -270,6 +299,9 @@ QueueResult<Connection> open_connection(const std::string& file, int flags) {
     return sqlite_failure(QueueErrc::open_failed, db.get());
   }
   sqlite3_extended_result_codes(db.get(), 1);
+  if (const int code = sqlite3_busy_timeout(db.get(), busy_timeout_ms); code != SQLITE_OK) {
+    return sqlite_failure(QueueErrc::open_failed, code, "cannot set the SQLite busy timeout");
+  }
   // A negative value reads the limit without changing it.
   if (const int limit = sqlite3_limit(db.get(), SQLITE_LIMIT_LENGTH, -1);
       std::cmp_less(limit, kMaxRowBytes)) {
@@ -323,11 +355,17 @@ struct DiskQueue::Impl {
 
 QueueResult<std::unique_ptr<DiskQueue>> DiskQueue::open(const std::filesystem::path& database_path,
                                                         std::chrono::seconds capacity_span) {
+  return open_with_busy_timeout(database_path, capacity_span, kBusyTimeoutMs);
+}
+
+QueueResult<std::unique_ptr<DiskQueue>> DiskQueue::open_with_busy_timeout(
+    const std::filesystem::path& database_path, std::chrono::seconds capacity_span,
+    int busy_timeout_ms) {
   if (capacity_span <= std::chrono::seconds::zero()) {
     return failure(QueueErrc::invalid_argument, "capacity_span must be at least one second");
   }
   const std::string file = database_path.string();
-  auto writer = open_connection(file, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
+  auto writer = open_connection(file, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, busy_timeout_ms);
   if (!writer) {
     return Unexpected<QueueError>{writer.error()};
   }
@@ -338,7 +376,7 @@ QueueResult<std::unique_ptr<DiskQueue>> DiskQueue::open(const std::filesystem::p
   if (!stored) {
     return Unexpected<QueueError>{stored.error()};
   }
-  auto reader = open_connection(file, SQLITE_OPEN_READWRITE);
+  auto reader = open_connection(file, SQLITE_OPEN_READWRITE, busy_timeout_ms);
   if (!reader) {
     return Unexpected<QueueError>{reader.error()};
   }
@@ -481,6 +519,34 @@ QueueResult<std::vector<StoredItem>> DiskQueue::peek_batch(std::size_t max_items
   return impl_->read_batch(static_cast<std::int64_t>(std::min(max_items, kLimitMax)));
 }
 
+QueueResult<QueueStatus> DiskQueue::status() const {
+  Impl& q = *impl_;
+  const std::scoped_lock lock(q.read_mutex);
+  sqlite3* db = q.reader.get();
+  // One statement keeps the aggregates and persisted drop record in one snapshot.
+  Statement stmt(
+      db,
+      "SELECT counts.item_count, counts.payload_bytes, counts.oldest, counts.newest, "
+      "dropped_total, dropped_from_ms, dropped_to_ms "
+      "FROM queue_drop_record CROSS JOIN ("
+      "SELECT count(seq) AS item_count, coalesce(sum(length(payload)), 0) AS payload_bytes, "
+      "min(timestamp_ms) AS oldest, max(timestamp_ms) AS newest FROM queue_items"
+      ") AS counts WHERE id = 1");
+  const int rc = stmt.step();
+  if (rc == SQLITE_DONE) {
+    return failure(QueueErrc::read_failed, "the drop record row is missing");
+  }
+  if (rc != SQLITE_ROW) {
+    return sqlite_failure(QueueErrc::read_failed, db);
+  }
+  const bool full = range_is_full(
+      {.min = stmt.optional_int64_at(2), .max = stmt.optional_int64_at(3)}, q.span_ms);
+  return QueueStatus{
+      .watermark = watermark_from_row(stmt),
+      .drop_record = drop_record_from_row(stmt, 4, full),
+  };
+}
+
 QueueResult<Watermark> DiskQueue::watermark() const {
   Impl& q = *impl_;
   const std::scoped_lock lock(q.read_mutex);
@@ -491,14 +557,7 @@ QueueResult<Watermark> DiskQueue::watermark() const {
   if (stmt.step() != SQLITE_ROW) {
     return sqlite_failure(QueueErrc::read_failed, db);
   }
-  Watermark mark;
-  mark.item_count =
-      static_cast<std::int32_t>(std::min<std::int64_t>(stmt.int64_at(0), kMaxItemCount));
-  mark.payload_bytes = stmt.int64_at(1);
-  if (const auto oldest = stmt.optional_int64_at(2)) {
-    mark.oldest = from_ms(*oldest);
-  }
-  return mark;
+  return watermark_from_row(stmt);
 }
 
 QueueResult<DropRecord> DiskQueue::drop_record() const {
@@ -519,17 +578,9 @@ QueueResult<DropRecord> DiskQueue::drop_record() const {
   if (rc != SQLITE_ROW) {
     return sqlite_failure(QueueErrc::read_failed, db);
   }
-  DropRecord record;
-  record.full = range_is_full({.min = stmt.optional_int64_at(3), .max = stmt.optional_int64_at(4)},
-                              q.span_ms);
-  record.dropped_total = stmt.int64_at(0);
-  if (const auto from = stmt.optional_int64_at(1)) {
-    record.dropped_from = from_ms(*from);
-  }
-  if (const auto to = stmt.optional_int64_at(2)) {
-    record.dropped_to = from_ms(*to);
-  }
-  return record;
+  const bool full = range_is_full(
+      {.min = stmt.optional_int64_at(3), .max = stmt.optional_int64_at(4)}, q.span_ms);
+  return drop_record_from_row(stmt, 0, full);
 }
 
 QueueResult<bool> DiskQueue::is_full() const {
