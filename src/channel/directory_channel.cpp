@@ -21,6 +21,8 @@ namespace fs = std::filesystem;
 
 constexpr std::string_view kVersions = "versions";
 constexpr std::string_view kCurrent = "current";
+// Outside versions/, where every valid release name, also ".example", is a package.
+constexpr std::string_view kPartial = ".partial";
 constexpr std::string_view kNewLink = ".current.new";
 constexpr std::string_view kManifest = "manifest.json";
 constexpr std::string_view kSignature = "manifest.json.sig";
@@ -184,24 +186,17 @@ std::set<fs::path> package_directories(const fs::path& root,
   return directories;
 }
 
-Expected<Done> remove_temporary_entries(const fs::path& directory) {
-  std::error_code error;
-  std::vector<fs::path> leftovers;
-  for (fs::directory_iterator entry{directory, error}, end; !error && entry != end;
-       entry.increment(error)) {
-    if (entry->path().filename().native().starts_with('.')) {
-      leftovers.push_back(entry->path());
-    }
+// Makes <root>/.partial ready for a new entry with this name.
+Expected<fs::path> clear_partial(const fs::path& root, const PackageRef& package) {
+  const auto parent = root / kPartial;
+  if (const auto created = make_directory(parent); !created) {
+    return Unexpected{created.error()};
   }
-  if (error) {
-    return io_error("list", directory, error);
+  auto partial = parent / package.directory_name();
+  if (const auto removed = delete_tree(partial); !removed) {
+    return Unexpected{removed.error()};
   }
-  for (const auto& path : leftovers) {
-    if (auto removed = delete_tree(path); !removed) {
-      return removed;
-    }
-  }
-  return Done{};
+  return partial;
 }
 
 Expected<Done> check_file_systems(const DirectoryChannelOptions& options) {
@@ -252,11 +247,10 @@ Expected<std::unique_ptr<DirectoryChannel>> DirectoryChannel::open(
   } else if (type.value() != fs::file_type::directory) {
     return make_error(Errc::config_invalid, channel->versions_.string() + " is not a directory");
   }
-  if (const auto removed = delete_tree(channel->options_.root_dir / kNewLink); !removed) {
-    return Unexpected{removed.error()};
-  }
-  if (const auto removed = remove_temporary_entries(channel->versions_); !removed) {
-    return Unexpected{removed.error()};
+  for (const auto name : {kNewLink, kPartial}) {
+    if (const auto removed = delete_tree(channel->options_.root_dir / name); !removed) {
+      return Unexpected{removed.error()};
+    }
   }
   return channel;
 }
@@ -341,10 +335,11 @@ Expected<Done> DirectoryChannel::install(const PackageRef& package, const fs::pa
     return Done{};
   }
 
-  const auto partial = versions_ / ('.' + package.directory_name());
-  if (auto removed = delete_tree(partial); !removed) {
-    return removed;
+  const auto cleared = clear_partial(options_.root_dir, package);
+  if (!cleared) {
+    return Unexpected{cleared.error()};
   }
+  const auto& partial = cleared.value();
   const auto directories = package_directories(partial, files.value().paths);
   for (const auto& directory : directories) {
     if (auto created = make_directory(directory); !created) {
@@ -430,10 +425,11 @@ Expected<Done> DirectoryChannel::remove(const PackageRef& package) {
     return Done{};
   }
   // Take the final name away first, so an interrupted removal leaves no partial package.
-  const auto partial = versions_ / ('.' + package.directory_name());
-  if (auto removed = delete_tree(partial); !removed) {
-    return removed;
+  const auto cleared = clear_partial(options_.root_dir, package);
+  if (!cleared) {
+    return Unexpected{cleared.error()};
   }
+  const auto& partial = cleared.value();
   if (auto renamed = link_ops_->rename(directory, partial); !renamed) {
     return renamed;
   }

@@ -177,8 +177,9 @@ directory and selects one of them with a relative symbolic link:
 packages with the same version stay separate. Staged payloads lose their
 `files/` prefix and lie next to the manifest that lists them.
 
-`switch_to` builds the package under a temporary name in `versions/`, from hard
-links to the staged files, syncs it, and renames it. It then writes the
+`switch_to` builds the package in `<root_dir>/.partial/`, from hard links to the
+staged files, syncs it, and renames it into `versions/`. A release name may start
+with a dot, so nothing in `versions/` is ever treated as temporary. It then writes the
 temporary link `.current.new`, syncs `root_dir`, renames the link over
 `current`, and syncs `root_dir` again. `root_dir` and the staging directory
 must share a file system.

@@ -188,9 +188,9 @@ TEST_F(DirectoryChannelTest, SwitchRenamesATemporaryLinkOverCurrent) {
   stage(kNew);
   ASSERT_TRUE(channel->switch_to(kNew));
   EXPECT_EQ(steps().log, (std::vector<std::string>{
-                             "sync versions/.example-model-2.2.0",
-                             "sync versions/.example-model-2.2.0/weights",
-                             "rename versions/.example-model-2.2.0 versions/example-model-2.2.0",
+                             "sync .partial/example-model-2.2.0",
+                             "sync .partial/example-model-2.2.0/weights",
+                             "rename .partial/example-model-2.2.0 versions/example-model-2.2.0",
                              "sync versions",
                              "symlink versions/example-model-2.2.0 .current.new",
                              "sync .",
@@ -225,7 +225,7 @@ TEST_F(DirectoryChannelTest, InterruptedSwitchKeepsACompletePackageAndCanBeRepea
       if (restart) {
         channel = open();
         EXPECT_FALSE(fs::exists(fs::symlink_status(root() / ".current.new")));
-        EXPECT_FALSE(fs::exists(root() / "versions/.example-model-2.2.0"));
+        EXPECT_FALSE(fs::exists(root() / ".partial"));
       }
       const auto repeated = channel->switch_to(kNew);
       ASSERT_TRUE(repeated) << repeated.error().message;
@@ -258,6 +258,31 @@ TEST_F(DirectoryChannelTest, PackagesWithTheSameVersionStaySeparate) {
   expect_running(*channel, kOther);
   expect_complete(kNew);
   expect_complete(kOther);
+}
+
+// A release name may start with a dot. It must never pass for a temporary entry.
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(DirectoryChannelTest, NameWithALeadingDotIsAnOrdinaryPackage) {
+  const PackageRef dotted{.name = '.' + kNew.name, .version = kNew.version};
+  auto channel = open();
+  stage(dotted);
+  ASSERT_TRUE(channel->switch_to(dotted));
+  channel = open();
+  expect_running(*channel, dotted);
+  expect_complete(dotted);
+
+  stage(kNew);
+  ASSERT_TRUE(channel->switch_to(kNew));
+  expect_complete(dotted);
+  channel = open();
+  expect_complete(dotted);
+  expect_complete(kNew);
+
+  ASSERT_TRUE(channel->roll_back_to(dotted));
+  ASSERT_TRUE(channel->remove(kNew));
+  expect_running(*channel, dotted);
+  expect_complete(dotted);
 }
 
 TEST_F(DirectoryChannelTest, RefusesAnotherPackageUnderAnInstalledName) {

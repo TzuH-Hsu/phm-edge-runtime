@@ -44,8 +44,8 @@ struct DirectoryChannelOptions {
 //   <root_dir>/versions/<name>-<version>/   manifest.json, manifest.json.sig, listed files
 //   <root_dir>/current -> versions/<name>-<version>
 //
-// Entries of versions/ whose names start with '.' and <root_dir>/.current.new
-// are temporary. A package directory gets its final name only when complete.
+// <root_dir>/.partial/ and <root_dir>/.current.new are temporary. Everything in
+// versions/ is a package: a directory moves there only when it is complete.
 //
 // The caller verifies a staged package before switch_to() and an installed one
 // (SignatureVerifier::verify_installed) before switching to it again. It holds
