@@ -27,6 +27,8 @@ std::string quoted(std::string_view time_of_day) {
   return time_of_day == "null" ? "null" : "\"2026-01-01T" + std::string{time_of_day} + "Z\"";
 }
 
+// Public members keep the test doubles short.
+// NOLINTBEGIN(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
 // Parses the JSON it is given on each read, as the reader of the file does.
 class FakeProbe final : public HealthCheck {
  public:
@@ -56,6 +58,7 @@ struct Gate {
   test::FakeClock clock;
   BacklogGate gate{probe, clock, 60s, 3600s};
 };
+// NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
 
 void expect_download(const BacklogDecision& decision, BacklogReason reason) {
   EXPECT_TRUE(decision.may_download);
