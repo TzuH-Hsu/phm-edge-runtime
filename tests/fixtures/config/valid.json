@@ -1,0 +1,46 @@
+{
+  // Settings for other components; the update loader never reads them.
+  "queue": {"span_s": "not read"},
+  "provisioning": {
+    "server_url": "https://updates.example.com",
+    "future_key": "ignored"
+  },
+  "update": {
+    "channels": [
+      {"name": "image", "kind": "image"},
+      {"name": "app", "kind": "application", "root_dir": "/data/channels/app"},
+      {"name": "model", "kind": "model", "root_dir": "/data/channels/model"}
+    ],
+    "source_command": ["/usr/libexec/example-source", "--once"],
+    "source_timeout_s": 30,
+    "channel_order": ["image", "app", "model"],
+    "state_file": "/data/update/state.json",
+    "shipped_versions_file": "/usr/share/phm-runtime/shipped-versions.json",
+    "staging_dir": "/data/channels/staging",
+    "poll_interval_s": 3600,
+    "retry_initial_s": 60,
+    "retry_max_backoff_s": 3600,
+    "tls_client_cert_file": "/data/tls/client.crt",
+    "tls_client_key_file": "/data/tls/client.key",
+    "tls_ca_file": "/etc/phm-runtime/ca.pem",
+    "registration_file": "/data/registration.json",
+    "trust_root_dir": "/etc/phm-runtime/trust",
+    "revocation_list_file": "/data/update/revoked.pem",
+    "image_compatible": "example-board",
+    "image_version_file": "/etc/os-release",
+    "trial_period_days": 7,
+    "rollback_after_failures": 3,
+    "os_confirm_timeout_s": 86400,
+    "health_check_interval_s": 60,
+    "heartbeat_interval_s": 30,
+    "warmup_s": 120,
+    "health_zero_run": 20,
+    "backlog_wait_max_s": 3600,
+    "probe_file": "/run/app/probe.json",
+    "application_unit": "app.service",
+    "model_reload_signal": "SIGHUP",
+    "rescue_log_file": "/data/update/rescue.log",
+    "download_base_path": "/artifacts/releases/",
+    "future_key": "ignored"
+  }
+}
