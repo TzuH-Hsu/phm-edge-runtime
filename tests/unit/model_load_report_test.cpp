@@ -65,6 +65,8 @@ TEST(ModelLoadReport, AMissingReportOrArtifactIsAccepted) {
   EXPECT_EQ(older.value().model_load, expected);
 }
 
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST(ModelLoadReport, NamesTheInvalidMember) {
   const auto bad_version = parse_fixture("bad_version");
   ASSERT_FALSE(bad_version);

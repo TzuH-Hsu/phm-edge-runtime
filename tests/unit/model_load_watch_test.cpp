@@ -74,8 +74,8 @@ TEST_F(ModelLoadWatchTest, RollsBackOnTheFirstReport) {
 
     ASSERT_TRUE(decision) << decision.error().message;
     EXPECT_EQ(decision.value().outcome, ModelLoadOutcome::rolled_back);
-    ASSERT_TRUE(decision.value().rollback);
-    EXPECT_TRUE(decision.value().rollback->application_running);
+    const auto& rollback = decision.value().rollback;
+    EXPECT_TRUE(rollback && rollback->application_running);
     EXPECT_EQ(running(*model_), model("2.0.0")) << "the safe model, not the previous one";
     EXPECT_EQ(steps_->take(), (Strings{"rename", "sync", "signal app.service SIGHUP"}));
     EXPECT_EQ(results(), (Strings{"model art-0043 2.2.0 rolled_back_load"}));
