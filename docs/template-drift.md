@@ -45,6 +45,7 @@ Files every adopter owns. They always differ and are never copied from the templ
 | .github/PROJECT_FIELDS.md project specifics | Personal-account Type-label section, Owner/assignee row, rule 5 |
 | docs/adr/README.md index | Lists only the ADRs this repo has (no ADR-0004/0005/0006 rows) |
 | docs/setup/ content | See "Kit files with local changes" below — largely rewritten for this repo's own bootstrap history |
+| scripts/dependabot-policy.extra.json | This repository's Dependabot hold rules |
 
 ## Template files not taken
 
@@ -108,6 +109,7 @@ Files in the template that this repo does not have.
 | scripts/install-extra-tools.sh | Also installs `cmake` and `ninja`, checksum verified, at the versions in `scripts/tool-pins.yocto` | CI builds the C++ library with pinned build tools | #81 |
 | AGENTS.md (AI agent conventions, Provenance), skills/agent-workflow/SKILL.md (rule 5), skills/anti-patterns/SKILL.md (Agent over-trust row and paragraph), docs/adr/ADR-0007-retire-agent-labels.md (status line) | Provenance is the PR author account only; commits carry no `Co-Authored-By` or other attribution trailers; ADR-0007 is marked partially superseded | Commits and PR bodies carry no attribution | #94, #95 |
 | AGENTS.md (Code Review Rules) | Adds a "Code Review Rules" section before "Pointers": what a pull request review checks here (the linked issue and the documentation, update safety and data loss, public API and on-disk compatibility) and that formatting, naming, include order and anything `make lint` catches are out of scope | The template has no repository-specific review criteria; automated pull request review reads them from AGENTS.md | #96 |
+| .github/workflows/release-please.yml (header comment), docs/adr/ADR-0002-release-flow.md (2026-12 Addendum), skills/release-management/SKILL.md (rule 1.2, auto-merge pitfall), CONTRIBUTING.md (Releases), scripts/bootstrap.sh (phase 5 comment) | The release PR may also merge through auto-merge that the maintainer enables with their own account, after approving the current head's runs and the PR, pinned to that head; never from a workflow or with a token | Runs on the bot-opened release PR wait for approval on every new head, so the human gate holds without a ruleset bypass | #126 |
 
 ## Local additions in template directories
 
@@ -124,8 +126,8 @@ Repo-only files under .github/, scripts/, skills/, docs/setup/, docs/adr/ and Ma
 | docs/template-drift.md | This inventory of deliberate differences from the template | #41 |
 | scripts/tool-pins.extra | Pins for CI tools this repository adds (syft), read by `make check-tool-versions` | #48 |
 | scripts/install-extra-tools.sh | Installs the tools pinned in `scripts/tool-pins.extra` and `scripts/tool-pins.yocto`, checksum verified; called by `make ci-tools` | #48, #81 |
-| scripts/tool-pins.yocto | CMake/Ninja pins and the Yocto release they follow (plus Ninja's zip sha256); a comparison the template's pin format cannot express | #81 |
-| scripts/check-local-pins.sh | Compares `scripts/tool-pins.yocto` with the recipes of the pinned Yocto release; run by `make check-tool-versions` | #81 |
+| scripts/tool-pins.yocto | CMake/Ninja pins and the Yocto release they follow (plus Ninja's zip sha256), and the GoogleTest version and archive sha256 that `cmake/Dependencies.cmake` reads; a comparison the template's pin format cannot express | #81, #121 |
+| scripts/check-local-pins.sh | Compares `scripts/tool-pins.yocto` with the recipes of the pinned Yocto release (openembedded-core, or another layer repository such as meta-openembedded); run by `make check-tool-versions` | #81, #121 |
 | Makefile: `setup`, `configure`, `build`, `test-unit`, `test-sanitize`, `test-one`, `clean`, `lint-cpp` targets | Tool check, C++ build, test, single-test, clean and format/static-analysis entry points (CMake + Ninja + GoogleTest + clang-format/clang-tidy) | #81 |
 | CMakeLists.txt, CMakePresets.json, cmake/, include/, src/, tests/ | CMake skeleton for the library (`dev`, `asan-ubsan` presets) | #81 |
 | .clang-format, .clang-tidy | C++ formatting and static-analysis config for `lint-cpp` | #81 |
