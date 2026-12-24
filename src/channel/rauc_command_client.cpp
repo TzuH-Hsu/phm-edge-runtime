@@ -3,6 +3,7 @@
 #include <array>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <sstream>
 #include <system_error>
 #include <utility>
 
@@ -71,6 +72,32 @@ std::optional<RaucSlot> parse_slot(const Json& entry) {
       .boot_status = boot_status ? std::optional{parse_boot_status(*boot_status)} : std::nullopt};
 }
 
+// RAUC has one exit status for a refused bundle and for a fault of the device,
+// so only its message tells them apart. Anything unknown is a fault: a refused
+// bundle is blocked for good, a fault is tried again.
+bool is_refusal(const posix::CommandResult& result) {
+  constexpr std::array<std::string_view, 3> kRefusals{"signature verification failed: ",
+                                                      "Invalid bundle format: Signature ",
+                                                      "Failed to load manifest: "};
+  // A wrong clock or a missing revocation list also fails the verification.
+  constexpr std::array<std::string_view, 4> kDeviceFaults{"not yet valid", "has expired", "CRL",
+                                                          "Failed to"};
+  if (result.exit_status != 1) {
+    return false;
+  }
+  std::istringstream lines{result.output.standard_error};
+  for (std::string line; std::getline(lines, line);) {
+    for (const auto refusal : kRefusals) {
+      if (line.starts_with(refusal)) {
+        const auto reason = std::string_view{line}.substr(refusal.size());
+        return std::ranges::none_of(
+            kDeviceFaults, [&](auto fault) { return reason.find(fault) != reason.npos; });
+      }
+    }
+  }
+  return false;
+}
+
 // <class>.<index>, so neither an option nor "booted" or "other".
 bool is_slot_name(std::string_view name) {
   const auto dot = name.find('.');
@@ -99,7 +126,6 @@ RaucCommandClient::RaucCommandClient(std::filesystem::path rauc_program)
 
 Expected<std::optional<verify::BundleManifest>> RaucCommandClient::info(
     const std::filesystem::path& bundle) {
-  // RAUC has one exit status for a refused and for an unreadable bundle.
   std::error_code error;
   if (!std::filesystem::is_regular_file(bundle, error) || !std::ifstream{bundle}) {
     return make_error(Errc::io_failed, "cannot read the bundle " + bundle.string());
@@ -110,15 +136,19 @@ Expected<std::optional<verify::BundleManifest>> RaucCommandClient::info(
   if (!result) {
     return Unexpected{result.error()};
   }
-  if (result.value().exit_status != 0) {
+  if (is_refusal(result.value())) {
     return std::optional<verify::BundleManifest>{};
+  }
+  if (const auto& [status, output] = result.value(); status != 0) {
+    return make_error(Errc::external_command_failed,
+                      "rauc info: exit status " + std::to_string(status) + ": " +
+                          posix::first_error_line(output));
   }
   const auto json = Json::parse(result.value().output.standard_output, nullptr, false);
   const auto* const update = member(&json, "update");
   const auto compatible = text(member(update, "compatible"));
-  const auto version = text(member(update, "version"));
-  if (!compatible || !version) {
-    return unexpected_output("info", "update.compatible and update.version");
+  if (!compatible) {
+    return unexpected_output("info", "update.compatible");
   }
   const auto* const minimum = member(member(member(&json, "meta"), "update"), "min_upgrade_from");
   if (!is_absent(minimum) && !minimum->is_string()) {
@@ -126,7 +156,8 @@ Expected<std::optional<verify::BundleManifest>> RaucCommandClient::info(
   }
   return std::optional{verify::BundleManifest{
       .compatible = *compatible,
-      .version = *version,
+      // Empty when the bundle has none. The manifest check then rejects it.
+      .version = text(member(update, "version")).value_or(""),
       .min_upgrade_from =
           is_absent(minimum) ? std::nullopt : std::optional{minimum->get<std::string>()}}};
 }

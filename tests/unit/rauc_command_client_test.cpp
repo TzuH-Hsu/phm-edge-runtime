@@ -87,14 +87,48 @@ TEST_F(RaucCommandClientTest, ReadsTheManifestOfABundle) {
                                                   .version = "latest",
                                                   .min_upgrade_from = {}}))
       << "the manifest check judges the version";
+
+  // RAUC leaves out a version that the bundle does not have.
+  set("FAKE_STDOUT", R"({"update":{"compatible":"example-image"}})");
+  info = client().info(bundle());
+  ASSERT_TRUE(info) << info.error().message;
+  EXPECT_EQ(info.value(),
+            (verify::BundleManifest{
+                .compatible = "example-image", .version = "", .min_upgrade_from = {}}));
 }
 
 // A refused bundle is blocked, so a local fault must not look like one.
 TEST_F(RaucCommandClientTest, TellsARefusedBundleFromALocalFault) {
   set("FAKE_EXIT", "1");
-  const auto refused = client().info(bundle());
-  ASSERT_TRUE(refused) << refused.error().message;
-  EXPECT_FALSE(refused.value());
+  for (const auto* const message :
+       {"signature verification failed: certificate verify error (unable to get local issuer "
+        "certificate)",
+        "signature verification failed: content verify error",
+        "Reading bundle: /staging/b.raucb\nInvalid bundle format: Signature size is 0",
+        "Invalid bundle format: Signature data is no valid CMS",
+        "Failed to load manifest: Missing key 'compatible'"}) {
+    SCOPED_TRACE(message);
+    set("FAKE_STDERR", std::string{message} + "\n");
+    const auto refused = client().info(bundle());
+    ASSERT_TRUE(refused) << refused.error().message;
+    EXPECT_FALSE(refused.value());
+  }
+
+  for (const auto* const message :
+       {"", "Unknown output format: 'json-2'.", "No keyring file or directory provided",
+        "failed to load CA file '/etc/rauc/keyring.pem' and/or directory '(null)'",
+        "Failed to initialize context: Key file does not start with a group",
+        "Invalid bundle format: Failed to read signature from bundle: Input/output error",
+        "signature verification failed: certificate verify error (certificate is not yet valid)",
+        "signature verification failed: certificate verify error (certificate has expired)",
+        "signature verification failed: certificate verify error (unable to get certificate CRL)"}) {
+    SCOPED_TRACE(message);
+    set("FAKE_STDERR", std::string{message} + "\n");
+    expect_error(client().info(bundle()), Errc::external_command_failed);
+  }
+  set("FAKE_EXIT", "127");
+  set("FAKE_STDERR", "signature verification failed: content verify error\n");
+  expect_error(client().info(bundle()), Errc::external_command_failed);
 
   expect_error(client().info(bundle().parent_path() / "missing.raucb"), Errc::io_failed);
   expect_error(client().info(bundle().parent_path()), Errc::io_failed);
@@ -106,7 +140,7 @@ TEST_F(RaucCommandClientTest, TellsARefusedBundleFromALocalFault) {
 
 TEST_F(RaucCommandClientTest, RefusesAnInfoItCannotRead) {
   for (const auto* const output :
-       {"", "no json", "[]", R"({"update":{"compatible":"example-image"}})",
+       {"", "no json", "[]", R"({"update":{"version":"4.1.0"}})",
         R"({"update":{"compatible":"","version":"4.1.0"}})",
         // The older format has these members at the top level.
         R"({"compatible":"example-image","version":"4.1.0"})",

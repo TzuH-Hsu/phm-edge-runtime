@@ -92,12 +92,15 @@ TEST(ImageBundleCheck, RejectsABundleBeforeAnySlotChanges) {
   other_device.compatible = "other-image";
   auto bad_version = manifest();
   bad_version.version = "latest";
+  auto no_version = manifest();
+  no_version.version = "";
   auto too_far = manifest();
   too_far.min_upgrade_from = "4.0.5";
   const std::vector<std::pair<std::optional<verify::BundleManifest>, ResultCode>> cases{
       {std::nullopt, ResultCode::rejected_signature},
       {other_device, ResultCode::rejected_channel},
       {bad_version, ResultCode::rejected_manifest},
+      {no_version, ResultCode::rejected_manifest},
       {too_far, ResultCode::rejected_upgrade_path},
   };
   for (const auto& [bundle, code] : cases) {

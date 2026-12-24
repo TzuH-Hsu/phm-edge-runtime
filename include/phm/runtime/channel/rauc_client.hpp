@@ -44,6 +44,7 @@ class RaucClient {
  public:
   virtual ~RaucClient() = default;
   // Lets RAUC check the bundle and its signature. Empty: RAUC refused it.
+  // A fault of the device is an error instead.
   [[nodiscard]] virtual Expected<std::optional<verify::BundleManifest>> info(
       const std::filesystem::path& bundle) = 0;
   // Writes the bundle to the inactive slot. Whether RAUC also activates that

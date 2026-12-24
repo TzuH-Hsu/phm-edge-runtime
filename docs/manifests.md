@@ -164,9 +164,12 @@ RAUC handles the image signature and payload integrity.
 `channel::check_image_bundle` runs these checks and changes no slot. It reads
 the manifest with `rauc info --output-format=json-2`, which needs RAUC 1.10 or
 later. The older `json` format has no meta sections. A bundle that RAUC refuses
-is `rejected_signature`. When RAUC cannot run, or the bundle file cannot be
-read, the check fails without a result, so that a fault of the device does not
-block a good release.
+is `rejected_signature`. RAUC ends with the same exit status for a fault of the
+device, so only its known messages about the signature, the bundle format and the
+manifest count as a refusal. For anything else, such as a missing keyring, a read
+error or a certificate outside its validity period, the check fails without a
+result and does not block the release. Check these messages again when you update
+RAUC.
 
 Write the minimum version into the bundle manifest like this:
 
