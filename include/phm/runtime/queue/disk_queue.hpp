@@ -17,6 +17,10 @@
 
 namespace phm::runtime::queue {
 
+namespace test {
+struct DiskQueueAccess;
+}
+
 // Caller-supplied item time, UTC, millisecond resolution. Stored as an
 // INTEGER of milliseconds since 1970-01-01T00:00:00Z. Need not be monotonic.
 using Timestamp = std::chrono::sys_time<std::chrono::milliseconds>;
@@ -86,6 +90,12 @@ struct DropRecord {
   friend bool operator==(const DropRecord&, const DropRecord&) = default;
 };
 
+// Queue metrics from one committed snapshot. The full flag is in drop_record.
+struct QueueStatus {
+  Watermark watermark;
+  DropRecord drop_record;
+};
+
 enum class QueueErrc : std::uint8_t {
   invalid_argument,      // bad key, payload size, span or batch size; nothing touched
   open_failed,           // the file cannot be opened or created, is not a SQLite database,
@@ -140,6 +150,9 @@ class DiskQueue {
   // Exempt items cannot be counted: exempt_not_droppable.
   [[nodiscard]] QueueResult<RemoveOutcome> remove_as_dropped(std::string_view key);
 
+  // Reads the watermark, full flag and persisted drops from one SQLite snapshot.
+  [[nodiscard]] QueueResult<QueueStatus> status() const;
+
   [[nodiscard]] QueueResult<Watermark> watermark() const;
   [[nodiscard]] QueueResult<DropRecord> drop_record() const;
   [[nodiscard]] QueueResult<bool> is_full() const;
@@ -151,6 +164,11 @@ class DiskQueue {
                                                         std::chrono::milliseconds timeout) const;
 
  private:
+  friend struct test::DiskQueueAccess;
+  [[nodiscard]] static QueueResult<std::unique_ptr<DiskQueue>> open_with_busy_timeout(
+      const std::filesystem::path& database_path, std::chrono::seconds capacity_span,
+      int busy_timeout_ms);
+
   struct Impl;
   explicit DiskQueue(std::unique_ptr<Impl> impl);
   std::unique_ptr<Impl> impl_;
