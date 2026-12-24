@@ -124,13 +124,15 @@ because both use the same connection. The backlog counts as delivered when
 queued after the reconnect never extend the wait. Set `link.up_since` anew
 each time the connection comes back.
 
-The gate does not hold a download when
+The gate does not hold a download when any of these is true:
 
 - the application is stopped because no installed version is compatible,
 - the connection is down: the download meets that itself and backs off,
 - the probe file cannot be read, is older than two health check intervals, or
   has no valid `link` and `upload_backlog`: a broken application must not block
-  its replacement, or
+  its replacement,
+- `written_at` or `link.up_since` is more than 5 seconds in the future, for
+  example because the clock was set back: its age cannot be judged, or
 - `update.backlog_wait_max_s` has passed since `link.up_since`.
 
 Evaluate the gate before every call that starts or resumes a download, and

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "wall_time_json.hpp"
+
 #include <nlohmann/json.hpp>
 #include <string>
-
-#include "wall_time_json.hpp"
 
 namespace phm::runtime::health {
 

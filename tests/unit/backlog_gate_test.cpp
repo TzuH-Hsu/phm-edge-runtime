@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "phm/runtime/update/backlog_gate.hpp"
+
 #include <gtest/gtest.h>
 
 #include <chrono>
 #include <string>
 #include <string_view>
 
-#include "phm/runtime/update/backlog_gate.hpp"
 #include "support/fake_clock.hpp"
 
 namespace phm::runtime::update {
@@ -132,7 +133,7 @@ TEST(BacklogGateTest, AProbeIsFreshForTwoCheckIntervals) {
   expect_hold(test.gate.evaluate(false));
   test.clock.advance(1ms);
   expect_download(test.gate.evaluate(false), BacklogReason::probe_unavailable);
-  test.probe.write_up("00:02:00.000", "00:01:30.000", "00:20:00.000");
+  test.probe.write_up("00:02:00.000", "00:01:30.000", "00:12:00.000");
   expect_hold(test.gate.evaluate(false));
   test.probe.write_up("00:02:00.000", "00:01:30.000", "null");
   expect_download(test.gate.evaluate(false), BacklogReason::probe_unavailable);
@@ -146,6 +147,39 @@ TEST(BacklogGateTest, TheWaitIsCapped) {
   expect_download(test.gate.evaluate(false), BacklogReason::wait_capped);
 }
 
+TEST(BacklogGateTest, ToleratesTimesSlightlyInTheFuture) {
+  Gate test{"00:10:00.000"};
+  test.probe.write_up("00:02:00.000", "00:01:30.000", "00:10:05.000");
+  expect_hold(test.gate.evaluate(false));
+  test.probe.write_up("00:10:05.000", "00:01:30.000", "00:10:05.000");
+  expect_hold(test.gate.evaluate(false));
+}
+
+TEST(BacklogGateTest, AProbeWrittenInTheFutureDoesNotHold) {
+  Gate test{"00:10:00.000"};
+  test.probe.write_up("00:02:00.000", "00:01:30.000", "00:10:05.001");
+  expect_download(test.gate.evaluate(false), BacklogReason::probe_unavailable);
+}
+
+TEST(BacklogGateTest, AReconnectInTheFutureDoesNotHold) {
+  Gate test{"00:10:00.000"};
+  test.probe.write_up("00:10:05.001", "00:01:30.000");
+  expect_download(test.gate.evaluate(false), BacklogReason::probe_unavailable);
+}
+
+TEST(BacklogGateTest, AClockSteppedBackDuringTheWaitEndsTheHold) {
+  Gate test{"00:10:30.000"};
+  test.probe.write_up("00:02:00.000", "00:01:30.000");
+  expect_hold(test.gate.evaluate(false));
+  test.clock.advance(-5min);
+  expect_download(test.gate.evaluate(false), BacklogReason::probe_unavailable);
+
+  // The application writes again on the new time, which is now before the reconnect.
+  test.clock.advance(-4min);
+  test.probe.write_up("00:02:00.000", "00:01:30.000", "00:01:30.000");
+  expect_download(test.gate.evaluate(false), BacklogReason::probe_unavailable);
+}
+
 TEST(BacklogGateTest, ReportsEachReconnectOnce) {
   Gate test{"00:10:30.000"};
   test.probe.write_up("00:02:00.000", "null");
@@ -154,6 +188,7 @@ TEST(BacklogGateTest, ReportsEachReconnectOnce) {
                    R"("upload_backlog":{"oldest_pending_queued_at":null})");
   EXPECT_FALSE(test.gate.evaluate(false).reconnect_seen);
 
+  test.clock.advance(10min);
   test.probe.write_up("00:20:00.000", "00:15:00.000", "00:20:10.000");
   const auto back = test.gate.evaluate(false);
   expect_hold(back);

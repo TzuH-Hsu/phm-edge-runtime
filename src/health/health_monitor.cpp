@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "phm/runtime/health/health_monitor.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <iterator>
 #include <tuple>
 #include <utility>
-
-#include "phm/runtime/health/health_monitor.hpp"
 
 namespace phm::runtime::health {
 namespace {
