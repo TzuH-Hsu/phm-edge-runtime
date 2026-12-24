@@ -58,6 +58,7 @@ struct ModelFields {
 // manifest.json of a directory channel (application or model).
 struct Manifest {
   std::string channel;
+  std::string name;  // signed release name: `name`, or `model.model_id` for a model
   Version version;
   std::vector<ManifestFile> files;          // in manifest order
   std::optional<Version> min_upgrade_from;  // absent or null: no requirement
