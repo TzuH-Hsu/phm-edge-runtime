@@ -104,3 +104,24 @@ two additive image-only records. Missing or null records remain absent.
 
 The [health probe file contract](probe-file.md) defines the application snapshot
 and the evidence used by health checks.
+
+`health::RecoveryPolicy` turns the durable verdict of a check into one action:
+
+- It recovers in place first. Implausible outputs reload the model, every other
+  failure restarts the application, and warm-up starts again.
+- It rolls back only a channel in trial, and only after
+  `update.rollback_after_failures` consecutive failures. An unhealthy check and
+  each unexpected exit count as one failure. A healthy check resets the count.
+- With two channels in trial, the one that switched last goes first. The other
+  one starts a new count.
+- When every channel is safe, it keeps recovering and never rolls back.
+- While the application is stopped because no retained version is compatible, it
+  does nothing and counts nothing. The compatibility check handles that state.
+
+`HealthMonitor::check_and_store` has stored the verdict already. The caller
+writes the counts of `next` before it carries out the action, because an image
+rollback reboots the device. It leaves the recorded count of the channel to roll
+back unchanged, so that `rollback_due` repeats the decision after a power loss.
+It logs one line for each recovery. The state file holds only
+`healthy`, `unmet` and `recovery_attempts` for this, so repeated recoveries of a
+safe version are visible as a growing `recovery_attempts`.
