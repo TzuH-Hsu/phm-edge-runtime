@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,7 +35,7 @@ int run(std::span<char*> arguments) {
   if (arguments.size() < 2) {
     return fail(EX_USAGE, "usage: phm-run-application ROOT_DIR [ARGUMENT...]");
   }
-  const auto application = phm::runtime::service::resolve_entrypoint(arguments[1]);
+  const auto application = phm::runtime::service::resolve_entrypoint(*std::next(arguments.begin()));
   if (!application) {
     const auto& error = application.error();
     const bool unreadable = error.code == Errc::not_found || error.code == Errc::io_failed;
