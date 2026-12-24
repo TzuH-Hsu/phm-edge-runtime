@@ -111,6 +111,7 @@ TEST_F(SignatureVerifierTest, ManifestCheckerUsesCommittedTrustPolicy) {
   const CheckContext context{.channel = "stable-model",
                              .kind = ChannelKind::model,
                              .artifact_id = "example-model-id",
+                             .target_name = "example-model",
                              .target_version = {.major = 2, .minor = 2, .patch = 0},
                              .current = std::nullopt,
                              .floor = std::nullopt,

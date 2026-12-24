@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "phm/runtime/package_ref.hpp"
 #include "verify/manifest_json.hpp"
 
 namespace phm::runtime::verify {
@@ -55,6 +56,14 @@ Version version_value(const Json& value, std::string_view name) {
     invalid_member(name);
   }
   return *version;
+}
+
+const std::string& release_name(const Json& object, std::string_view key, std::string_view name) {
+  const auto& text = string_value(required(object, key, name), name);
+  if (!is_valid_release_name(text)) {
+    invalid_member(name);
+  }
+  return text;
 }
 
 std::optional<Version> upgrade_from(const Json& object) {
@@ -166,6 +175,7 @@ std::vector<std::uint32_t> application_feature_versions(const Json& object) {
 Manifest application_manifest(const Json& object, const std::string& channel) {
   return Manifest{
       .channel = channel,
+      .name = release_name(object, "name", "name"),
       .version = version_value(required(object, "version", "version"), "version"),
       .files = application_files(object),
       .min_upgrade_from = upgrade_from(object),
@@ -201,6 +211,7 @@ Expected<Manifest> model_manifest(const Json& object, const std::string& channel
   constexpr std::string_view feature_name = "input.feature_contract.feature_set_version";
   return Manifest{
       .channel = channel,
+      .name = release_name(model, "model_id", "model.model_id"),
       .version = version,
       .files = {ManifestFile{
           .path = string_value(required(model, "path", "model.path"), "model.path"),

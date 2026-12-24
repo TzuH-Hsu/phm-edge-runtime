@@ -17,6 +17,7 @@ Recognized numeric fields require JSON integers. Readers ignore unknown members.
 | Member | Value |
 | --- | --- |
 | `channel` | `"app"`. |
+| `name` | Signed release name. It must equal the source target's name. ASCII letters, digits, `.`, `_` and `-` only, neither `.` nor `..`. |
 | `version` | Signed version of the application. |
 | `min_upgrade_from` | Optional minimum current version. Omit it or use `null` for no minimum. |
 | `files` | Array of payload descriptors, in verification order. Each has a `path`, `sha256`, `size` in bytes (unsigned 64-bit integer), and `mode`. |
@@ -46,6 +47,7 @@ for an example.
 | `schema_version` | Positive JSON integer. The supported schema is `1`. |
 | `channel` | `"model"`. |
 | `min_upgrade_from` | Optional minimum current version. Omit it or use `null` for no minimum. A declared value must be below `model.version`. |
+| `model.model_id` | Signed release name, with the same rules as an application's `name`. |
 | `model.version` | Signed version of the model. |
 | `model.path` | Normal-form POSIX relative path to the single payload. |
 | `model.sha256` | SHA-256 of that payload. |
@@ -63,14 +65,20 @@ for the fields consumed by the verifier.
 
 ## Update policy and payload checks
 
-The signed version must match the source target. A target equal to the current
-version ends the attempt without recording a result. Otherwise the verifier
+The signed name and version must match the source target. A target that is the
+current artifact ends the attempt without recording a result. Otherwise the verifier
 checks the version floor, the blocklist entry for the target identity
 (channel, artifact ID and version), and the minimum upgrade version, in that
 order. A first installation satisfies a valid minimum upgrade requirement.
 
+Versions compare only between packages with the same name. The minimum upgrade
+version does not apply when the current package has another name. When its name
+is unknown, the check returns an operational error instead of a decision, so
+nothing is downloaded until the caller can identify the current package.
+
 Build the check context from the source target and the persisted channel record.
-Set `current` and `floor` from the channel record and bind the blocklist lookup to
+Set `current`, its name and artifact ID, and the target name's `floor` from the
+channel record and bind the blocklist lookup to
 the target's configured channel and artifact ID. The checker reads no transport
 settings or timeout marks. The image handler owns trial and rollback decisions.
 

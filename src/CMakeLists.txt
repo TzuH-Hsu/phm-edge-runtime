@@ -23,6 +23,7 @@ add_library(phm_edge_runtime STATIC
   download/terminal.cpp
   download/transfer.cpp
   error.cpp
+  package_ref.cpp
   result_code.cpp
   service/validation.cpp
   state/file_ops.cpp

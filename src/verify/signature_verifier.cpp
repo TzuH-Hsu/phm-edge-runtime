@@ -400,6 +400,14 @@ bool directly_issued(X509& signer, const Root& root) {
          sk_X509_num(X509_STORE_CTX_get0_chain(context.get())) == 2;
 }
 
+std::size_t string_length(const ASN1_STRING& value) {
+#if OPENSSL_VERSION_PREREQ(4, 1)
+  return ASN1_STRING_get_length(&value);
+#else
+  return static_cast<std::size_t>(std::max(ASN1_STRING_length(&value), 0));
+#endif
+}
+
 std::optional<std::string> read_common_name(const X509_NAME& name) {
   const auto index = X509_NAME_get_index_by_NID(&name, NID_commonName, -1);
   if (index < 0 || X509_NAME_get_index_by_NID(&name, NID_commonName, index) >= 0) {
@@ -407,15 +415,15 @@ std::optional<std::string> read_common_name(const X509_NAME& name) {
   }
   const auto* value = X509_NAME_ENTRY_get_data(X509_NAME_get_entry(&name, index));
   const auto type = ASN1_STRING_type(value);
-  const auto size = ASN1_STRING_length(value);
-  if (size <= 0 ||
+  const auto size = string_length(*value);
+  if (size == 0 ||
       (type != V_ASN1_UTF8STRING && type != V_ASN1_PRINTABLESTRING && type != V_ASN1_IA5STRING)) {
     return std::nullopt;
   }
   // String data uses unsigned bytes; retain the original CN encoding verbatim.
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   const auto* data = reinterpret_cast<const char*>(ASN1_STRING_get0_data(value));
-  return std::string(data, static_cast<std::size_t>(size));
+  return std::string(data, size);
 }
 
 bool allows_signing(const X509& signer) {

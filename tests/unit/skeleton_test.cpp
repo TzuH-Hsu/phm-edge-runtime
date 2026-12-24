@@ -14,6 +14,7 @@
 #include <phm/runtime/download/staging.hpp>
 #include <phm/runtime/error.hpp>
 #include <phm/runtime/health/probe_data.hpp>
+#include <phm/runtime/package_ref.hpp>
 #include <phm/runtime/queue/disk_queue.hpp>
 #include <phm/runtime/result.hpp>
 #include <phm/runtime/result_code.hpp>

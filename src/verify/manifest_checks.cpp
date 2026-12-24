@@ -3,6 +3,7 @@
 
 #include <map>
 #include <new>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -31,34 +32,68 @@ CheckOutcome check_layer(std::string_view layer, const SignerInfo& signer, Chann
   return CheckOutcome::pass();
 }
 
-CheckOutcome examine_version(const Version& version, const std::optional<Version>& min_upgrade_from,
-                             const CheckContext& context) {
-  if (version != context.target_version) {
-    return CheckOutcome::reject(ResultCode::rejected_manifest,
-                                "signed version differs from target version");
+// What a verified manifest declares about itself. A bundle has no name here.
+struct SignedIdentity {
+  std::optional<std::string_view> name;
+  Version version;
+  std::optional<Version> min_upgrade_from;
+};
+
+bool is_current(const SignedIdentity& declared, const CheckContext& context) {
+  if (context.current_artifact_id) {
+    return *context.current_artifact_id == context.artifact_id;
   }
-  if (context.current == version) {
-    return CheckOutcome::nothing_to_do();
+  return context.current == declared.version &&
+         (!declared.name || context.current_name == declared.name);
+}
+
+Expected<CheckOutcome> check_upgrade_path(const SignedIdentity& declared,
+                                          const CheckContext& context) {
+  if (!declared.min_upgrade_from || !context.current) {
+    return CheckOutcome::pass();
   }
-  if (context.floor && version < *context.floor) {
-    return CheckOutcome::reject(ResultCode::rejected_downgrade,
-                                "version is below the recorded floor");
+  if (declared.name) {
+    if (!context.current_name) {
+      return make_error(Errc::not_found,
+                        "min_upgrade_from needs the name of the current package, which is unknown");
+    }
+    if (*context.current_name != *declared.name) {
+      return CheckOutcome::pass();
+    }
   }
-  if (context.is_blocklisted(version)) {
-    return CheckOutcome::reject(ResultCode::rejected_blacklisted, "target is blocklisted");
-  }
-  if (min_upgrade_from && context.current && *context.current < *min_upgrade_from) {
+  if (*context.current < *declared.min_upgrade_from) {
     return CheckOutcome::reject(ResultCode::rejected_upgrade_path,
                                 "current version is below min_upgrade_from");
   }
   return CheckOutcome::pass();
 }
 
-Expected<CheckOutcome> check_version(const Version& version,
-                                     const std::optional<Version>& min_upgrade_from,
-                                     const CheckContext& context) {
+Expected<CheckOutcome> examine_version(const SignedIdentity& declared,
+                                       const CheckContext& context) {
+  if (declared.name && *declared.name != context.target_name) {
+    return CheckOutcome::reject(ResultCode::rejected_manifest,
+                                "signed name differs from target name");
+  }
+  if (declared.version != context.target_version) {
+    return CheckOutcome::reject(ResultCode::rejected_manifest,
+                                "signed version differs from target version");
+  }
+  if (is_current(declared, context)) {
+    return CheckOutcome::nothing_to_do();
+  }
+  if (context.floor && declared.version < *context.floor) {
+    return CheckOutcome::reject(ResultCode::rejected_downgrade,
+                                "version is below the recorded floor");
+  }
+  if (context.is_blocklisted(declared.version)) {
+    return CheckOutcome::reject(ResultCode::rejected_blacklisted, "target is blocklisted");
+  }
+  return check_upgrade_path(declared, context);
+}
+
+Expected<CheckOutcome> check_version(const SignedIdentity& declared, const CheckContext& context) {
   try {
-    return examine_version(version, min_upgrade_from, context);
+    return examine_version(declared, context);
   } catch (const std::bad_alloc&) {
     throw;
   } catch (...) {
@@ -186,7 +221,7 @@ Expected<PreDownloadResult> ManifestChecker::check_before_download(
     std::span<const std::byte> manifest_json, std::span<const std::byte> signature_der,
     const CheckContext& context) const {
   if (!is_directory_kind(context.kind) || context.channel.empty() || !context.is_blocklisted ||
-      context.files_dir.empty()) {
+      context.target_name.empty() || context.files_dir.empty()) {
     return make_error(Errc::invalid_argument, "invalid directory manifest check context");
   }
 
@@ -232,8 +267,10 @@ Expected<PreDownloadResult> ManifestChecker::check_before_download(
                              .signer = std::move(signer),
                              .manifest = std::nullopt};
   }
-  auto outcome =
-      check_version(manifest.value().version, manifest.value().min_upgrade_from, context);
+  auto outcome = check_version({.name = manifest.value().name,
+                                .version = manifest.value().version,
+                                .min_upgrade_from = manifest.value().min_upgrade_from},
+                               context);
   if (outcome && outcome.value().status == CheckStatus::passed) {
     outcome = check_payload_metadata(manifest.value(), context);
   }
@@ -264,7 +301,8 @@ Expected<CheckOutcome> ManifestChecker::check_bundle(const BundleManifest& bundl
   if (bundle.min_upgrade_from && !minimum) {
     return CheckOutcome::reject(ResultCode::rejected_manifest, "invalid bundle min_upgrade_from");
   }
-  return check_version(*version, minimum, context);
+  return check_version({.name = std::nullopt, .version = *version, .min_upgrade_from = minimum},
+                       context);
 }
 
 }  // namespace phm::runtime::verify
