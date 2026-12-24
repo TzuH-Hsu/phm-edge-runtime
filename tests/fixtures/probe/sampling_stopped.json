@@ -1,0 +1,41 @@
+{
+  "format_version": 1,
+  "written_at": "2026-01-01T00:10:00.000Z",
+  "clock_synced": true,
+  "sampling_active": false,
+  "sampling_started": true,
+  "sampling_stopped": true,
+  "inference_suspended": false,
+  "running": {
+    "application_version": "1.4.0",
+    "model_version": "2.1.0",
+    "model_artifact_id": "model-example"
+  },
+  "model": {
+    "window_s": 10.5,
+    "stride_s": 2.5,
+    "output_range": {
+      "min": null,
+      "max": null
+    }
+  },
+  "last_reading_at": "2026-01-01T00:09:00.000Z",
+  "last_feature_at": "2026-01-01T00:09:00.000Z",
+  "last_inference_at": "2026-01-01T00:09:00.000Z",
+  "recent_outputs": [
+    [
+      0
+    ],
+    [
+      0
+    ],
+    [
+      0
+    ]
+  ],
+  "consecutive_zero_outputs": 3,
+  "last_queue_write_result": "ok",
+  "queue_write_failures_total": 0,
+  "last_queue_write_failure_at": null,
+  "last_binding_switch_at": null
+}
