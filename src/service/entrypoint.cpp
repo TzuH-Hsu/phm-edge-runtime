@@ -29,13 +29,14 @@ Expected<ResolvedApplication> resolve_entrypoint(const std::filesystem::path& ro
     return make_error(Errc::not_found, (root_dir / "current").string() + " does not exist");
   }
   const auto& declared = *manifest.value();
-  PackageRef package{.name = declared.name, .version = declared.version};
+  const PackageRef package{.name = declared.name, .version = declared.version};
   const auto package_dir = root_dir / "versions" / package.directory_name();
-  if (const auto check = verify::check_entrypoint(declared); check.is_final()) {
+  const auto check = verify::check_entrypoint(declared);
+  const auto* const fields = std::get_if<verify::ApplicationFields>(&declared.fields);
+  if (check.is_final() || fields == nullptr || !fields->entrypoint) {
     return invalid(package_dir / "manifest.json", check.message);
   }
-  // check_entrypoint accepts only an application manifest with a string.
-  const auto& listed = std::get<verify::ApplicationFields>(declared.fields).entrypoint->text;
+  const auto& listed = fields->entrypoint->text;
   auto program = package_dir / listed;
   const auto linked = verify::listed_path_has_symlink(package_dir, listed);
   if (!linked) {
