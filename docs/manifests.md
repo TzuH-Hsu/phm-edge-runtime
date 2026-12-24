@@ -175,7 +175,9 @@ directory and selects one of them with a relative symbolic link:
 
 `<name>` and `<version>` are the signed release name and version, so two
 packages with the same version stay separate. Staged payloads lose their
-`files/` prefix and lie next to the manifest that lists them.
+`files/` prefix and lie next to the manifest that lists them. Application files
+get the `mode` of their manifest entry while they are copied, so a package with
+a wrong mode never reaches `versions/`. Every other file is `0644`.
 
 `switch_to` builds the package in `<root_dir>/.partial/`, from copies of the
 staged files, syncs it, and renames it into `versions/`. The staged copy stays
@@ -198,3 +200,43 @@ file is present. It does not check signatures, file digests or compatibility,
 and does not notify the application. The caller does these, removes the staged
 copy after a successful switch, and deletes packages it no longer retains with
 `remove`.
+
+## Starting the application
+
+The application runs in a systemd service unit that only the supervisor
+starts, stops and restarts. The
+[example unit](../packaging/systemd/app.service.example) has a fixed
+`ExecStart`, the installed program `phm-run-application`, with the `root_dir`
+of the application channel as its argument. At every start this program
+
+1. reads `current` once and reads the manifest in that package directory,
+2. checks that the manifest names the directory, and checks `entrypoint` with
+   the rule used before the download,
+3. checks that the program is a regular file of the package that is not
+   reached through a symbolic link, and
+4. replaces itself with the program, started by its path in
+   `versions/<name>-<version>/`, with the remaining arguments.
+
+A switch during a start therefore cannot mix two packages. The application
+gets the package it was started from in its environment and must use it instead
+of `current`:
+
+| Variable | Value |
+| --- | --- |
+| `PHM_PACKAGE_NAME` | Signed release name |
+| `PHM_PACKAGE_VERSION` | Signed version |
+| `PHM_PACKAGE_DIR` | `<root_dir>/versions/<name>-<version>` |
+
+The working directory and the rest of the environment stay as the unit sets
+them. Before the application runs, the exit status tells what failed: `64` no
+`root_dir`, `65` invalid link, manifest, entrypoint or program file, `66`
+missing or unreadable link, package or manifest, `126` the program could not
+be executed. The reason is one line on standard error. The launcher does not
+check signatures; the supervisor does this before it starts the unit.
+
+`service::SystemctlServiceManager` runs `systemctl start`, `stop` and
+`restart` for the unit, `systemctl kill --kill-whom=main --signal=<signal>` to
+notify only its main process, and `systemctl show` to read `ActiveState` and
+`NRestarts`. A call returns when systemd has finished the job, so
+`TimeoutStartSec=` and `TimeoutStopSec=` of the unit bound it. Refused unit and
+signal names never reach a command line.

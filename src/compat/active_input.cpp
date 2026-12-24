@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "compat/active_input.hpp"
+
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -137,6 +139,8 @@ Expected<verify::Manifest> load_manifest(int root, const config::ChannelSettings
   return manifest;
 }
 
+}  // namespace
+
 Expected<std::optional<verify::Manifest>> read_active_manifest(
     const config::ChannelSettings& channel) {
   if (!channel.root_dir || channel.root_dir->empty() ||
@@ -162,8 +166,6 @@ Expected<std::optional<verify::Manifest>> read_active_manifest(
   }
   return std::optional{std::move(manifest).value()};
 }
-
-}  // namespace
 
 Expected<ApplicationDeclaration> application_declaration(std::string channel,
                                                          const verify::Manifest& manifest) {

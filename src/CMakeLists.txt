@@ -28,7 +28,10 @@ add_library(phm_edge_runtime STATIC
   download/transfer.cpp
   error.cpp
   package_ref.cpp
+  posix/run_command.cpp
   result_code.cpp
+  service/entrypoint.cpp
+  service/systemctl_service_manager.cpp
   service/validation.cpp
   state/file_ops.cpp
   state/resume.cpp
@@ -62,6 +65,12 @@ target_link_libraries(phm_edge_runtime
   PRIVATE ${PHM_RUNTIME_SQLITE_TARGET} OpenSSL::Crypto CURL::libcurl "$<BUILD_LOCAL_INTERFACE:nlohmann_json::nlohmann_json>"
 )
 phm_runtime_set_warnings(phm_edge_runtime)
+
+# The fixed ExecStart of the application unit.
+add_executable(phm-run-application launcher/main.cpp)
+target_link_libraries(phm-run-application PRIVATE phm_edge_runtime)
+phm_runtime_set_warnings(phm-run-application)
+install(TARGETS phm-run-application)
 
 # `cmake --install` puts the public headers under <prefix>/include and the
 # exported target under <prefix>/lib/cmake/phm_edge_runtime, so a consumer

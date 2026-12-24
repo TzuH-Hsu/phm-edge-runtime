@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -39,8 +40,8 @@ class RecordingLinkOps final : public LinkOps {
  public:
   RecordingLinkOps(Steps& steps, fs::path root) : steps_{steps}, root_{std::move(root)} {}
 
-  Expected<Done> copy_file(const fs::path& from, const fs::path& to) override {
-    return step("copy " + shown(to), [&] { return posix_->copy_file(from, to); });
+  Expected<Done> copy_file(const fs::path& from, const fs::path& to, fs::perms mode) override {
+    return step("copy " + shown(to), [&] { return posix_->copy_file(from, to, mode); });
   }
   Expected<Done> create_symlink(const fs::path& target, const fs::path& link) override {
     return step("symlink " + target.string() + " " + shown(link),
@@ -131,6 +132,38 @@ class DirectoryChannelTest : public ::testing::Test {
     auto channel = DirectoryChannel::open(
         {.name = "model", .kind = ChannelKind::model, .root_dir = root(), .staging_dir = staging()},
         std::make_unique<RecordingLinkOps>(steps_, root()));
+    if (!channel) {
+      ADD_FAILURE() << channel.error().message;
+      return nullptr;
+    }
+    return std::move(channel).value();
+  }
+
+  [[nodiscard]] static PackageRef application(std::uint32_t minor) {
+    return {.name = "example-app", .version = {.major = 1, .minor = minor, .patch = 0}};
+  }
+
+  void stage_application(const std::string& version, const std::string& mode = "0755") const {
+    const auto directory = staging() / "app" / version;
+    const std::string digest(64, 'a');
+    write(directory / "manifest.json",
+          R"({"channel":"app","name":"example-app","version":")" + version +
+              R"(","runtime_contract":{"min":1,"max":3},"feature_set_version":[1],)" +
+              R"("min_os_version":"4.0.0","entrypoint":"bin/run","files":[)" +
+              R"({"path":"bin/run","sha256":")" + digest + R"(","size":3,"mode":")" + mode +
+              R"("},{"path":"share/config.json","sha256":")" + digest +
+              R"(","size":2,"mode":"0644"}]})");
+    write(directory / "manifest.json.sig", "signature");
+    write(directory / "files/bin/run", "run");
+    write(directory / "files/share/config.json", "{}");
+  }
+
+  [[nodiscard]] std::unique_ptr<DirectoryChannel> open_application() {
+    auto channel = DirectoryChannel::open({.name = "app",
+                                           .kind = ChannelKind::application,
+                                           .root_dir = root(),
+                                           .staging_dir = staging()},
+                                          std::make_unique<RecordingLinkOps>(steps_, root()));
     if (!channel) {
       ADD_FAILURE() << channel.error().message;
       return nullptr;
@@ -272,6 +305,38 @@ TEST_F(DirectoryChannelTest, InstalledFilesAreReadableCopies) {
   for (const auto* file : {"manifest.json", "manifest.json.sig", "weights/model.bin"}) {
     EXPECT_EQ(fs::status(installed(kNew) / file).permissions(), kReadable) << file;
   }
+}
+
+TEST_F(DirectoryChannelTest, ApplicationFilesGetTheModesOfTheManifest) {
+  using fs::perms;
+  constexpr auto kRegular =
+      perms::owner_read | perms::owner_write | perms::group_read | perms::others_read;
+  constexpr auto kExecutable =
+      kRegular | perms::owner_exec | perms::group_exec | perms::others_exec;
+  auto channel = open_application();
+  stage_application("1.3.0");
+  ASSERT_TRUE(channel->switch_to(application(3)));
+  stage_application("1.4.0");
+  fs::permissions(staging() / "app/1.4.0/files/bin/run", perms::owner_read);
+
+  // Setting the mode is part of the copy: when it fails, the switch does not start.
+  steps() = {.log = {}, .calls = 0, .fail_at = 3};
+  expect_error(channel->switch_to(application(4)), Errc::io_failed);
+  expect_running(*channel, application(3));
+
+  steps() = {};
+  ASSERT_TRUE(channel->switch_to(application(4)));
+  const auto package = channel->package_dir(application(4));
+  EXPECT_EQ(fs::status(package / "bin/run").permissions(), kExecutable);
+  EXPECT_EQ(fs::status(package / "share/config.json").permissions(), kRegular);
+  EXPECT_EQ(fs::status(package / "manifest.json").permissions(), kRegular);
+}
+
+TEST_F(DirectoryChannelTest, RefusesAnApplicationFileModeThatIsNotAllowed) {
+  const auto channel = open_application();
+  stage_application("1.4.0", "4755");
+  expect_error(channel->switch_to(application(4)), Errc::parse_failed);
+  expect_running(*channel, std::nullopt);
 }
 
 TEST_F(DirectoryChannelTest, StagedPackageReplacesADamagedInstalledCopy) {
