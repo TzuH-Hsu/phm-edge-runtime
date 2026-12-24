@@ -17,7 +17,7 @@ UTC with millisecond precision (`YYYY-MM-DDTHH:MM:SS.mmmZ`). Versions use
 | Member | Type and default | Meaning |
 | --- | --- | --- |
 | `format_version` | Integer ≥ 1, required | Probe format version |
-| `written_at` | Timestamp or null | Snapshot write time for logging |
+| `written_at` | Timestamp or null | Snapshot write time, for logging and for the age check in [Uploads before downloads](#uploads-before-downloads) |
 | `clock_synced` | Boolean, false | Device clock has synchronised |
 | `sampling_active` | Boolean, false | Sampling is currently active |
 | `sampling_started` | Boolean or null | Sampling has occurred in this application run |
@@ -128,9 +128,10 @@ The gate does not hold a download when any of these is true:
 
 - the application is stopped because no installed version is compatible,
 - the connection is down: the download meets that itself and backs off,
-- the probe file cannot be read, is older than two health check intervals, or
-  has no valid `link` and `upload_backlog`: a broken application must not block
-  its replacement,
+- the probe file cannot be read, has no `written_at` or one older than two
+  health check intervals, or has no valid `link` and `upload_backlog`, or
+  `link.up` is true without `link.up_since`: a broken application must not
+  block its replacement,
 - `written_at` or `link.up_since` is more than 5 seconds in the future, for
   example because the clock was set back: its age cannot be judged, or
 - `update.backlog_wait_max_s` has passed since `link.up_since`.

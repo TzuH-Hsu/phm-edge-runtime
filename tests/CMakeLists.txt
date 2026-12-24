@@ -107,7 +107,7 @@ foreach(test_name download_backoff_test download_downloader_test download_poller
     PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
 
-foreach(test_name probe_data_test probe_file_test health_monitor_test)
+foreach(test_name probe_data_test probe_file_test probe_file_backlog_test health_monitor_test)
   phm_runtime_add_unit_test(${test_name}
     SOURCES unit/${test_name}.cpp
     LIBS phm_edge_runtime::phm_edge_runtime
