@@ -150,9 +150,9 @@ ci-pr: verify ## Alias of verify; what ci.yml runs
 # scripts/tool-pins.yocto) go to scripts/install-extra-tools.sh, so the kit
 # script stays identical to upstream. The C++ compiler, clang-format and
 # clang-tidy come with the runner image; lint-cpp checks the LLVM release
-# against LLVM_VERSION.
-CI_TOOLS := markdownlint-cli2 yamllint actionlint gitleaks lychee syft cmake ninja
-EXTRA_CI_TOOLS := syft cmake ninja
+# against LLVM_VERSION. libcurl is a library: the image has no headers for it.
+CI_TOOLS := markdownlint-cli2 yamllint actionlint gitleaks lychee syft cmake ninja libcurl
+EXTRA_CI_TOOLS := syft cmake ninja libcurl
 TOOLS ?= $(CI_TOOLS)
 
 ci-tools: ## Install pinned CI tools (CI only) - default CI_TOOLS, or TOOLS="lychee"
