@@ -160,3 +160,38 @@ After RAUC verifies an image bundle, compare its signed `[update]`
 `[update]` `version` and optional `[meta.update]` `min_upgrade_from` for
 the same target-version and update-policy checks before asking RAUC to install.
 RAUC handles the image signature and payload integrity.
+
+## Installed packages
+
+`channel::DirectoryChannel` keeps each application or model package in its own
+directory and selects one of them with a relative symbolic link:
+
+```text
+<root_dir>/versions/<name>-<version>/manifest.json
+<root_dir>/versions/<name>-<version>/manifest.json.sig
+<root_dir>/versions/<name>-<version>/<listed path>
+<root_dir>/current -> versions/<name>-<version>
+```
+
+`<name>` and `<version>` are the signed release name and version, so two
+packages with the same version stay separate. Staged payloads lose their
+`files/` prefix and lie next to the manifest that lists them.
+
+`switch_to` builds the package under a temporary name in `versions/`, from hard
+links to the staged files, syncs it, and renames it. It then writes the
+temporary link `.current.new`, syncs `root_dir`, renames the link over
+`current`, and syncs `root_dir` again. `root_dir` and the staging directory
+must share a file system.
+
+At every point `current` selects either the old or the new complete package. A
+failure before the last rename leaves the old link in place. A failure of the
+sync after it returns `io_failed` with the new link already visible. The channel
+does not undo the rename. Either way the caller keeps its record of the target
+and repeats the call, also after a restart. An unexpected `current` entry or an
+incomplete package returns `parse_failed` and changes nothing.
+
+The channel checks that the manifest names the package and that every listed
+file is present. It does not check signatures, file digests or compatibility,
+and does not notify the application. The caller does these, removes the staged
+copy after a successful switch, and deletes packages it no longer retains with
+`remove`.

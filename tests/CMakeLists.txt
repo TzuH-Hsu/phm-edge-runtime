@@ -121,3 +121,8 @@ target_compile_definitions(download_transport_test PRIVATE PHM_TEST_DOWNLOAD_TLS
 phm_runtime_set_warnings(download_transport_test)
 gtest_discover_tests(download_transport_test DISCOVERY_MODE PRE_TEST
   PROPERTIES FIXTURES_REQUIRED download_tls)
+
+phm_runtime_add_unit_test(directory_channel_test
+  SOURCES unit/directory_channel_test.cpp
+  LIBS phm_edge_runtime::phm_edge_runtime
+)

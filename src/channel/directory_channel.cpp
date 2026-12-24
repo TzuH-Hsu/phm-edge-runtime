@@ -1,0 +1,446 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "phm/runtime/channel/directory_channel.hpp"
+
+#include <sys/stat.h>
+
+#include <cstdint>
+#include <set>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "phm/runtime/state/state_store.hpp"
+#include "phm/runtime/verify/manifest.hpp"
+#include "verify/staged_files.hpp"
+
+namespace phm::runtime::channel {
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr std::string_view kVersions = "versions";
+constexpr std::string_view kCurrent = "current";
+constexpr std::string_view kNewLink = ".current.new";
+constexpr std::string_view kManifest = "manifest.json";
+constexpr std::string_view kSignature = "manifest.json.sig";
+constexpr std::string_view kPayloads = "files";
+constexpr auto kDirectoryMode = fs::perms::owner_all | fs::perms::group_read |
+                                fs::perms::group_exec | fs::perms::others_read |
+                                fs::perms::others_exec;
+
+Unexpected<Error> io_error(std::string_view operation, const fs::path& path,
+                           const std::error_code& error) {
+  return make_error(Errc::io_failed,
+                    std::string{operation} + " " + path.string() + ": " + error.message());
+}
+
+Unexpected<Error> mismatch(const fs::path& path, std::string_view reason) {
+  return make_error(Errc::parse_failed, path.string() + " " + std::string{reason});
+}
+
+Unexpected<Error> invalid_name() {
+  return make_error(Errc::invalid_argument, "invalid package name");
+}
+
+// The type of the entry itself, without following a link.
+Expected<fs::file_type> entry_type(const fs::path& path) {
+  std::error_code error;
+  const auto type = fs::symlink_status(path, error).type();
+  if (type == fs::file_type::none) {
+    return io_error("inspect", path, error);
+  }
+  return type;
+}
+
+Expected<bool> is_present(const fs::path& path) {
+  const auto type = entry_type(path);
+  if (!type) {
+    return Unexpected{type.error()};
+  }
+  return type.value() != fs::file_type::not_found;
+}
+
+Expected<Done> make_directory(const fs::path& path) {
+  std::error_code error;
+  if (fs::create_directory(path, error); error) {
+    return io_error("create directory", path, error);
+  }
+  // Applications read packages under other accounts, also with a restrictive umask here.
+  if (fs::permissions(path, kDirectoryMode, error); error) {
+    return io_error("set mode of", path, error);
+  }
+  return Done{};
+}
+
+Expected<Done> delete_tree(const fs::path& path) {
+  std::error_code error;
+  if (fs::remove_all(path, error); error) {
+    return io_error("remove", path, error);
+  }
+  return Done{};
+}
+
+Expected<Done> require_type(const fs::path& path, fs::file_type expected) {
+  const auto type = entry_type(path);
+  if (!type) {
+    return Unexpected{type.error()};
+  }
+  if (type.value() != expected) {
+    return mismatch(path, "is missing or has the wrong file type");
+  }
+  return Done{};
+}
+
+struct PackageFiles {
+  std::string manifest;            // the bytes of manifest.json
+  std::vector<std::string> paths;  // the listed paths, normalised
+};
+
+Expected<Done> check_payload(const fs::path& directory, const std::string& path,
+                             const std::optional<std::uint64_t>& size) {
+  const auto file = directory / path;
+  const auto linked = verify::listed_path_has_symlink(directory, path);
+  if (!linked) {
+    return Unexpected{linked.error()};
+  }
+  if (linked.value()) {
+    return mismatch(file, "is reached through a symbolic link");
+  }
+  if (auto regular = require_type(file, fs::file_type::regular); !regular) {
+    return regular;
+  }
+  std::error_code error;
+  const auto actual = fs::file_size(file, error);
+  if (error) {
+    return io_error("inspect", file, error);
+  }
+  if (size && actual != *size) {
+    return mismatch(file, "has another size than its manifest lists");
+  }
+  return Done{};
+}
+
+// Checks that the manifest names the package and that every file it lists is
+// present. Signatures and file contents are the verifier's concern.
+Expected<PackageFiles> read_package(const fs::path& directory, const fs::path& payloads,
+                                    const PackageRef& package, ChannelKind kind) {
+  if (const auto present = require_type(directory, fs::file_type::directory); !present) {
+    return Unexpected{present.error()};
+  }
+  const auto manifest_file = directory / kManifest;
+  for (const auto& file : {manifest_file, directory / kSignature}) {
+    if (const auto regular = require_type(file, fs::file_type::regular); !regular) {
+      return Unexpected{regular.error()};
+    }
+  }
+  auto bytes = state::make_posix_file_ops()->read_file(manifest_file);
+  if (!bytes) {
+    return Unexpected{bytes.error()};
+  }
+  PackageFiles files{.manifest = std::move(bytes).value().value_or(""), .paths = {}};
+  const auto manifest = verify::parse_manifest(files.manifest, kind);
+  if (!manifest) {
+    return make_error(manifest.error().code,
+                      manifest_file.string() + ": " + manifest.error().message);
+  }
+  if (PackageRef{.name = manifest.value().name, .version = manifest.value().version} != package) {
+    return mismatch(manifest_file, "does not declare " + package.directory_name());
+  }
+  for (const auto& file : manifest.value().files) {
+    auto path = verify::normalise_listed_path(file.path);
+    const auto first = path ? path->substr(0, path->find('/')) : std::string{};
+    if (!path || first == kManifest || first == kSignature) {
+      return mismatch(manifest_file, "lists a path that is not allowed");
+    }
+    if (const auto present = check_payload(payloads, *path, file.size); !present) {
+      return Unexpected{present.error()};
+    }
+    files.paths.push_back(std::move(*path));
+  }
+  return files;
+}
+
+// Gives the synced file a second name. The staged copy stays intact until the
+// caller removes it, so an interrupted installation can start again.
+Expected<Done> link_file(const fs::path& from, const fs::path& to) {
+  std::error_code error;
+  if (fs::create_hard_link(from, to, error); error) {
+    return io_error("link", to, error);
+  }
+  return Done{};
+}
+
+// root and every directory below it that a listed path needs, parents first.
+std::set<fs::path> package_directories(const fs::path& root,
+                                       const std::vector<std::string>& paths) {
+  std::set<fs::path> directories{root};
+  for (const auto& path : paths) {
+    for (auto parent = fs::path{path}.parent_path(); !parent.empty();
+         parent = parent.parent_path()) {
+      directories.insert(root / parent);
+    }
+  }
+  return directories;
+}
+
+Expected<Done> remove_temporary_entries(const fs::path& directory) {
+  std::error_code error;
+  std::vector<fs::path> leftovers;
+  for (fs::directory_iterator entry{directory, error}, end; !error && entry != end;
+       entry.increment(error)) {
+    if (entry->path().filename().native().starts_with('.')) {
+      leftovers.push_back(entry->path());
+    }
+  }
+  if (error) {
+    return io_error("list", directory, error);
+  }
+  for (const auto& path : leftovers) {
+    if (auto removed = delete_tree(path); !removed) {
+      return removed;
+    }
+  }
+  return Done{};
+}
+
+Expected<Done> check_file_systems(const DirectoryChannelOptions& options) {
+  struct stat root{};
+  struct stat staging{};
+  if (::stat(options.root_dir.c_str(), &root) == -1 || !S_ISDIR(root.st_mode)) {
+    return make_error(Errc::config_invalid,
+                      "root_dir is not a directory: " + options.root_dir.string());
+  }
+  if (::stat(options.staging_dir.c_str(), &staging) == -1 || !S_ISDIR(staging.st_mode)) {
+    return make_error(Errc::config_invalid,
+                      "staging_dir is not a directory: " + options.staging_dir.string());
+  }
+  if (root.st_dev != staging.st_dev) {
+    return make_error(Errc::config_invalid, "root_dir and staging_dir are on different file " +
+                                                ("systems: " + options.root_dir.string()));
+  }
+  return Done{};
+}
+
+}  // namespace
+
+DirectoryChannel::DirectoryChannel(DirectoryChannelOptions options,
+                                   std::unique_ptr<LinkOps> link_ops)
+    : options_{std::move(options)},
+      link_ops_{std::move(link_ops)},
+      versions_{options_.root_dir / kVersions} {}
+
+Expected<std::unique_ptr<DirectoryChannel>> DirectoryChannel::open(
+    DirectoryChannelOptions options, std::unique_ptr<LinkOps> link_ops) {
+  if (options.kind == ChannelKind::image || !is_valid_release_name(options.name) || !link_ops) {
+    return make_error(Errc::invalid_argument, "invalid directory channel options");
+  }
+  if (const auto usable = check_file_systems(options); !usable) {
+    return Unexpected{usable.error()};
+  }
+  // std::make_unique cannot reach the private constructor.
+  std::unique_ptr<DirectoryChannel> channel{
+      new DirectoryChannel{std::move(options), std::move(link_ops)}};
+  const auto type = entry_type(channel->versions_);
+  if (!type) {
+    return Unexpected{type.error()};
+  }
+  if (type.value() == fs::file_type::not_found) {
+    if (const auto created = make_directory(channel->versions_); !created) {
+      return Unexpected{created.error()};
+    }
+  } else if (type.value() != fs::file_type::directory) {
+    return make_error(Errc::config_invalid, channel->versions_.string() + " is not a directory");
+  }
+  if (const auto removed = delete_tree(channel->options_.root_dir / kNewLink); !removed) {
+    return Unexpected{removed.error()};
+  }
+  if (const auto removed = remove_temporary_entries(channel->versions_); !removed) {
+    return Unexpected{removed.error()};
+  }
+  return channel;
+}
+
+const std::string& DirectoryChannel::name() const { return options_.name; }
+
+ChannelKind DirectoryChannel::kind() const { return options_.kind; }
+
+fs::path DirectoryChannel::package_dir(const PackageRef& package) const {
+  return versions_ / package.directory_name();
+}
+
+Expected<std::optional<PackageRef>> DirectoryChannel::running_package() const {
+  const auto link = options_.root_dir / kCurrent;
+  const auto type = entry_type(link);
+  if (!type) {
+    return Unexpected{type.error()};
+  }
+  if (type.value() == fs::file_type::not_found) {
+    return std::optional<PackageRef>{};
+  }
+  if (type.value() != fs::file_type::symlink) {
+    return mismatch(link, "is not a symbolic link");
+  }
+  std::error_code error;
+  const auto target = fs::read_symlink(link, error);
+  if (error) {
+    return io_error("read link", link, error);
+  }
+  const auto prefix = std::string{kVersions} + '/';
+  if (target.native().starts_with(prefix)) {
+    auto package =
+        PackageRef::parse_directory_name(std::string_view{target.native()}.substr(prefix.size()));
+    if (package) {
+      return package;
+    }
+  }
+  return mismatch(link, "does not point at versions/NAME-MAJOR.MINOR.PATCH");
+}
+
+Expected<Done> DirectoryChannel::switch_to(const PackageRef& staged) {
+  if (!is_valid_release_name(staged.name)) {
+    return invalid_name();
+  }
+  const auto source = options_.staging_dir / options_.name / staged.version.to_string();
+  if (auto installed = install(staged, source); !installed) {
+    return installed;
+  }
+  return point_current_at(staged);
+}
+
+Expected<Done> DirectoryChannel::roll_back_to(const PackageRef& safe) {
+  return is_valid_release_name(safe.name) ? point_current_at(safe) : invalid_name();
+}
+
+Expected<Done> DirectoryChannel::install(const PackageRef& package, const fs::path& staged) {
+  const auto target = package_dir(package);
+  const auto installed = is_present(target);
+  const auto available = is_present(staged);
+  if (!installed || !available) {
+    return !installed ? Unexpected{installed.error()} : Unexpected{available.error()};
+  }
+  if (!available.value()) {
+    if (installed.value()) {
+      return Done{};
+    }
+    return make_error(Errc::not_found, package.directory_name() + " is not staged or installed");
+  }
+  const auto files = read_package(staged, staged / kPayloads, package, options_.kind);
+  if (!files) {
+    return Unexpected{files.error()};
+  }
+  if (installed.value()) {
+    const auto existing = read_package(target, target, package, options_.kind);
+    if (!existing) {
+      return Unexpected{existing.error()};
+    }
+    if (existing.value().manifest != files.value().manifest) {
+      return make_error(Errc::invalid_argument,
+                        "another package is installed as " + package.directory_name());
+    }
+    return Done{};
+  }
+
+  const auto partial = versions_ / ('.' + package.directory_name());
+  if (auto removed = delete_tree(partial); !removed) {
+    return removed;
+  }
+  const auto directories = package_directories(partial, files.value().paths);
+  for (const auto& directory : directories) {
+    if (auto created = make_directory(directory); !created) {
+      return created;
+    }
+  }
+  for (const auto name : {kManifest, kSignature}) {
+    if (auto linked = link_file(staged / name, partial / name); !linked) {
+      return linked;
+    }
+  }
+  for (const auto& path : files.value().paths) {
+    if (auto linked = link_file(staged / kPayloads / path, partial / path); !linked) {
+      return linked;
+    }
+  }
+  for (const auto& directory : directories) {
+    if (auto synced = link_ops_->sync_directory(directory); !synced) {
+      return synced;
+    }
+  }
+  return link_ops_->rename(partial, target);
+}
+
+Expected<Done> DirectoryChannel::point_current_at(const PackageRef& package) {
+  const auto directory = package_dir(package);
+  const auto installed = is_present(directory);
+  if (!installed) {
+    return Unexpected{installed.error()};
+  }
+  if (!installed.value()) {
+    return make_error(Errc::not_found, package.directory_name() + " is not installed");
+  }
+  if (const auto complete = read_package(directory, directory, package, options_.kind); !complete) {
+    return Unexpected{complete.error()};
+  }
+  const auto running = running_package();
+  if (!running) {
+    return Unexpected{running.error()};
+  }
+  // An earlier call may have stopped before it synced either directory.
+  if (auto synced = link_ops_->sync_directory(versions_); !synced) {
+    return synced;
+  }
+  if (running.value() == package) {
+    return link_ops_->sync_directory(options_.root_dir);
+  }
+
+  const auto new_link = options_.root_dir / kNewLink;
+  if (auto removed = delete_tree(new_link); !removed) {
+    return removed;
+  }
+  const auto target = fs::path{kVersions} / package.directory_name();
+  if (auto created = link_ops_->create_symlink(target, new_link); !created) {
+    return created;
+  }
+  if (auto synced = link_ops_->sync_directory(options_.root_dir); !synced) {
+    return synced;
+  }
+  if (auto renamed = link_ops_->rename(new_link, options_.root_dir / kCurrent); !renamed) {
+    return renamed;
+  }
+  return link_ops_->sync_directory(options_.root_dir);
+}
+
+Expected<Done> DirectoryChannel::remove(const PackageRef& package) {
+  if (!is_valid_release_name(package.name)) {
+    return invalid_name();
+  }
+  const auto running = running_package();
+  if (!running) {
+    return Unexpected{running.error()};
+  }
+  if (running.value() == package) {
+    return make_error(Errc::invalid_argument, package.directory_name() + " is the current package");
+  }
+  const auto directory = package_dir(package);
+  const auto installed = is_present(directory);
+  if (!installed) {
+    return Unexpected{installed.error()};
+  }
+  if (!installed.value()) {
+    return Done{};
+  }
+  // Take the final name away first, so an interrupted removal leaves no partial package.
+  const auto partial = versions_ / ('.' + package.directory_name());
+  if (auto removed = delete_tree(partial); !removed) {
+    return removed;
+  }
+  if (auto renamed = link_ops_->rename(directory, partial); !renamed) {
+    return renamed;
+  }
+  if (auto synced = link_ops_->sync_directory(versions_); !synced) {
+    return synced;
+  }
+  return delete_tree(partial);
+}
+
+}  // namespace phm::runtime::channel
