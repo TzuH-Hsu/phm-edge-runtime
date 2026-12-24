@@ -434,6 +434,8 @@ TEST_F(SwitchCoordinatorTest, AStateWithoutNamesUsesTheOnlyPackageOfThatVersion)
   EXPECT_EQ(running(*app_), app("1.1.0"));
 }
 
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_F(SwitchCoordinatorTest, AConfirmationKeepsTheCurrentAndThePreviousPackage) {
   for (const auto* const version : {"2.0.0", "2.1.0", "2.2.0"}) {
     install(model(version), "model-2.0.0");

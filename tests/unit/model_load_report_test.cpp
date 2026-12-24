@@ -51,8 +51,8 @@ TEST(ModelLoadReport, ReadsKnownAndUnknownValues) {
 }
 
 TEST(ModelLoadReport, AMissingReportOrArtifactIsAccepted) {
-  for (const auto* const text : {R"({"format_version":1})",
-                                 R"({"format_version":1,"model_load":null})"}) {
+  for (const auto* const text :
+       {R"({"format_version":1})", R"({"format_version":1,"model_load":null})"}) {
     const auto probe = parse_probe_data(text);
     ASSERT_TRUE(probe);
     EXPECT_FALSE(probe.value().model_load);

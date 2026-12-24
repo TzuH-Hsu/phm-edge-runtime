@@ -81,7 +81,7 @@ class DirectoryChannel final : public update::Channel {
   [[nodiscard]] Expected<Done> switch_to(const PackageRef& staged) override;
   // The first half of switch_to(): leaves current as it is. Verify the installed
   // copy, then select it with roll_back_to().
-  [[nodiscard]] Expected<Done> install(const PackageRef& staged);
+  [[nodiscard]] Expected<Done> install(const PackageRef& package);
   // Points current at an installed package, with the same failure rules.
   [[nodiscard]] Expected<Done> roll_back_to(const PackageRef& safe) override;
   // Deletes an installed package; invalid_argument for the current one.

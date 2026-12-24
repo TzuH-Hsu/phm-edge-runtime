@@ -164,10 +164,11 @@ StateDocument without_package(StateDocument document, std::string_view channel,
 Expected<StateDocument> with_result(StateDocument document, const std::string& channel,
                                     ResultCode code, WallTime at) {
   const auto found = document.channels.find(channel);
-  if (found == document.channels.end() || !found->second.current) {
+  const auto current = found == document.channels.end() ? std::nullopt : found->second.current;
+  if (!current) {
     return document;
   }
-  const auto version = *found->second.current;
+  const auto version = *current;
   const auto artifact_id = found->second.current_artifact_id.value_or("");
   if (!artifact_id.empty()) {
     document = state::Blocklist::add_for_result(std::move(document), channel, artifact_id, version,

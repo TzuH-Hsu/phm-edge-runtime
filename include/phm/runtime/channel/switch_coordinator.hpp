@@ -151,7 +151,7 @@ class SwitchCoordinator {
   [[nodiscard]] Expected<bool> verify(Turn& turn, DirectoryChannel& channel,
                                       const PackageRef& package);
   [[nodiscard]] Expected<Done> reject(Turn& turn, DirectoryChannel& channel,
-                                      const PackageRef& package, InstalledPackageState state);
+                                      const PackageRef& package, InstalledPackageState state) const;
 
   // Verifies an installed package and points `current` at it. False: rejected.
   [[nodiscard]] Expected<bool> select(Turn& turn, DirectoryChannel& channel,
@@ -181,14 +181,23 @@ class SwitchCoordinator {
   [[nodiscard]] Expected<Done> begin_rollback(Turn& turn, DirectoryChannel& channel,
                                               ResultCode reason);
   [[nodiscard]] Expected<Done> replace_dependency_reason(const std::string& channel,
-                                                         ResultCode reason);
+                                                         ResultCode reason) const;
   [[nodiscard]] Expected<Done> record_rollbacks(const PackageCombination& running,
-                                                const PackageCombination& wanted, ResultCode code);
+                                                const PackageCombination& wanted,
+                                                ResultCode code) const;
   // The current package failed and there is no package to return to.
-  [[nodiscard]] Expected<Done> record_failure(const DirectoryChannel& channel, ResultCode reason);
-  [[nodiscard]] Expected<Done> forget_rollback(const std::string& channel);
+  [[nodiscard]] Expected<Done> record_failure(const DirectoryChannel& channel,
+                                              ResultCode reason) const;
+  [[nodiscard]] Expected<Done> forget_rollback(const std::string& channel) const;
   [[nodiscard]] Expected<Done> finish_rollbacks(Turn& turn);
   [[nodiscard]] Expected<Done> finish_rollback(Turn& turn, DirectoryChannel& channel);
+  // Points `current` at the recorded target, or at another package when that one
+  // is rejected. Empty: no package is left.
+  [[nodiscard]] Expected<std::optional<PackageRef>> select_target(Turn& turn,
+                                                                  DirectoryChannel& channel,
+                                                                  const PackageRef& from,
+                                                                  const PackageRef& recorded,
+                                                                  ResultCode code);
   [[nodiscard]] Expected<Done> commit_rollback(Turn& turn, DirectoryChannel& channel,
                                                const ChannelMove& move);
 
@@ -198,11 +207,11 @@ class SwitchCoordinator {
   [[nodiscard]] Expected<CoordinatorReport> settle(Turn turn, std::string_view fixed,
                                                    bool signal_is_enough);
   [[nodiscard]] Expected<CoordinatorReport> refuse(CoordinatorReport report,
-                                                   const std::vector<std::string>& unfit);
+                                                   const std::vector<std::string>& unfit) const;
   [[nodiscard]] Expected<CoordinatorReport> release(CoordinatorReport report,
                                                     const PackageCombination& running,
                                                     bool signal_is_enough);
-  [[nodiscard]] Expected<Done> run_application(bool signal_is_enough);
+  [[nodiscard]] Expected<Done> run_application(bool signal_is_enough) const;
 
   CoordinatorSettings settings_;
   CoordinatorDependencies dependencies_;

@@ -99,9 +99,8 @@ TEST_F(ModelLoadWatchTest, OtherReportsChangeNothing) {
 
 TEST_F(ModelLoadWatchTest, AReportAboutAnotherArtifactWithTheSameVersionIsIgnored) {
   prepare_models();
-  change([](StateDocument& document) {
-    document.channels["model"].current_artifact_id = "art-0044";
-  });
+  change(
+      [](StateDocument& document) { document.channels["model"].current_artifact_id = "art-0044"; });
   expect_no_change(probe("unsupported"), ModelLoadOutcome::other_model);
 }
 
