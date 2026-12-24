@@ -63,10 +63,11 @@ TEST(BlocklistTest, KeepsTheFirstReason) {
 
 TEST(BlocklistTest, AFrozenVersionInTrialStaysInTrial) {
   StateDocument before;
-  before.channels["app"] = {.kind = ChannelKind::application,
-                            .state = ChannelState::trial,
-                            .current = kVersion,
-                            .current_artifact_id = "art-0032"};
+  auto& channel = before.channels["app"];
+  channel.kind = ChannelKind::application;
+  channel.state = ChannelState::trial;
+  channel.current = kVersion;
+  channel.current_artifact_id = "art-0032";
   const std::array frozen{
       update::FrozenVersion{.channel = "app", .artifact_id = "art-0032", .version = kVersion},
       update::FrozenVersion{.channel = "app", .artifact_id = "art-0032", .version = kVersion}};
