@@ -120,8 +120,7 @@ TEST_F(RaucCommandClientTest, TellsARefusedBundleFromALocalFault) {
         "Invalid bundle format: Failed to read signature from bundle: Input/output error",
         "signature verification failed: certificate verify error (certificate is not yet valid)",
         "signature verification failed: certificate verify error (certificate has expired)",
-        "signature verification failed: certificate verify error (unable to get certificate "
-        "CRL)"}) {
+        "signature verification failed: certificate verify error (different CRL scope)"}) {
     SCOPED_TRACE(message);
     set("FAKE_STDERR", std::string{message} + "\n");
     expect_error(client().info(bundle()), Errc::external_command_failed);
