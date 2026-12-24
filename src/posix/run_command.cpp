@@ -169,9 +169,9 @@ Expected<CommandOutput> run_command(std::vector<std::string> argv) {
   }
   auto finished = std::move(result).value();
   if (finished.exit_status != 0) {
-    return make_error(Errc::external_command_failed,
-                      command + ": exit status " + std::to_string(finished.exit_status) + ": " +
-                          first_error_line(finished.output));
+    return make_error(Errc::external_command_failed, command + ": exit status " +
+                                                         std::to_string(finished.exit_status) +
+                                                         ": " + first_error_line(finished.output));
   }
   return std::move(finished.output);
 }
@@ -212,9 +212,9 @@ Expected<CommandResult> run_command_any_status(std::vector<std::string> argv) {
   CommandOutput texts{.standard_output = std::move(standard_output).value(),
                       .standard_error = std::move(standard_error).value()};
   if (!WIFEXITED(status)) {
-    return make_error(Errc::external_command_failed,
-                      joined(argv) + ": signal " + std::to_string(WTERMSIG(status)) + ": " +
-                          first_error_line(texts));
+    return make_error(Errc::external_command_failed, joined(argv) + ": signal " +
+                                                         std::to_string(WTERMSIG(status)) + ": " +
+                                                         first_error_line(texts));
   }
   return CommandResult{.exit_status = WEXITSTATUS(status), .output = std::move(texts)};
 }

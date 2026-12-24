@@ -53,8 +53,9 @@ class FakeRauc final : public RaucClient {
 // RAUC checks the signature of a bundle, so this check must not run.
 class UnusedSignatureCheck final : public verify::SignatureCheck {
  public:
-  verify::VerifyResult verify(std::span<const std::byte> /*content*/,
-                              std::span<const std::byte> /*signature_der*/) const override {
+  [[nodiscard]] verify::VerifyResult verify(
+      std::span<const std::byte> /*content*/,
+      std::span<const std::byte> /*signature_der*/) const override {
     ADD_FAILURE() << "the manifest signature check ran";
     return Unexpected{verify::SignatureRejection{}};
   }
@@ -87,6 +88,8 @@ TEST(ImageBundleCheck, PassesAValidBundleAndChangesNoSlot) {
   EXPECT_EQ(rauc.calls(), (std::vector<std::string>{"info /staging/bundle.raucb"}));
 }
 
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST(ImageBundleCheck, RejectsABundleBeforeAnySlotChanges) {
   auto other_device = manifest();
   other_device.compatible = "other-image";
@@ -97,10 +100,8 @@ TEST(ImageBundleCheck, RejectsABundleBeforeAnySlotChanges) {
   auto too_far = manifest();
   too_far.min_upgrade_from = "4.0.5";
   const std::vector<std::pair<std::optional<verify::BundleManifest>, ResultCode>> cases{
-      {std::nullopt, ResultCode::rejected_signature},
-      {other_device, ResultCode::rejected_channel},
-      {bad_version, ResultCode::rejected_manifest},
-      {no_version, ResultCode::rejected_manifest},
+      {std::nullopt, ResultCode::rejected_signature}, {other_device, ResultCode::rejected_channel},
+      {bad_version, ResultCode::rejected_manifest},   {no_version, ResultCode::rejected_manifest},
       {too_far, ResultCode::rejected_upgrade_path},
   };
   for (const auto& [bundle, code] : cases) {

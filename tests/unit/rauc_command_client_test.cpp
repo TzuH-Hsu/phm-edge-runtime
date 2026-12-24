@@ -75,17 +75,17 @@ TEST_F(RaucCommandClientTest, ReadsTheManifestOfABundle) {
   set("FAKE_STDOUT", fixture("info-4.1.0"));
   auto info = client().info(bundle());
   ASSERT_TRUE(info) << info.error().message;
-  EXPECT_EQ(info.value(), (verify::BundleManifest{.compatible = "example-image",
-                                                  .version = "4.1.0",
-                                                  .min_upgrade_from = "4.0.0"}));
+  EXPECT_EQ(info.value(),
+            (verify::BundleManifest{
+                .compatible = "example-image", .version = "4.1.0", .min_upgrade_from = "4.0.0"}));
   EXPECT_EQ(log(), "info --output-format=json-2 " + bundle().string() + "\n");
 
   set("FAKE_STDOUT", R"({"update":{"compatible":"example-image","version":"latest"},"meta":{}})");
   info = client().info(bundle());
   ASSERT_TRUE(info) << info.error().message;
-  EXPECT_EQ(info.value(), (verify::BundleManifest{.compatible = "example-image",
-                                                  .version = "latest",
-                                                  .min_upgrade_from = {}}))
+  EXPECT_EQ(info.value(),
+            (verify::BundleManifest{
+                .compatible = "example-image", .version = "latest", .min_upgrade_from = {}}))
       << "the manifest check judges the version";
 
   // RAUC leaves out a version that the bundle does not have.
@@ -101,8 +101,7 @@ TEST_F(RaucCommandClientTest, ReadsTheManifestOfABundle) {
 TEST_F(RaucCommandClientTest, TellsARefusedBundleFromALocalFault) {
   set("FAKE_EXIT", "1");
   for (const auto* const message :
-       {"signature verification failed: certificate verify error (unable to get local issuer "
-        "certificate)",
+       {"signature verification failed: certificate verify error (invalid CA certificate)",
         "signature verification failed: content verify error",
         "Reading bundle: /staging/b.raucb\nInvalid bundle format: Signature size is 0",
         "Invalid bundle format: Signature data is no valid CMS",
@@ -121,7 +120,8 @@ TEST_F(RaucCommandClientTest, TellsARefusedBundleFromALocalFault) {
         "Invalid bundle format: Failed to read signature from bundle: Input/output error",
         "signature verification failed: certificate verify error (certificate is not yet valid)",
         "signature verification failed: certificate verify error (certificate has expired)",
-        "signature verification failed: certificate verify error (unable to get certificate CRL)"}) {
+        "signature verification failed: certificate verify error (unable to get certificate "
+        "CRL)"}) {
     SCOPED_TRACE(message);
     set("FAKE_STDERR", std::string{message} + "\n");
     expect_error(client().info(bundle()), Errc::external_command_failed);
@@ -139,12 +139,13 @@ TEST_F(RaucCommandClientTest, TellsARefusedBundleFromALocalFault) {
 }
 
 TEST_F(RaucCommandClientTest, RefusesAnInfoItCannotRead) {
-  for (const auto* const output :
-       {"", "no json", "[]", R"({"update":{"version":"4.1.0"}})",
-        R"({"update":{"compatible":"","version":"4.1.0"}})",
-        // The older format has these members at the top level.
-        R"({"compatible":"example-image","version":"4.1.0"})",
-        R"({"update":{"compatible":"a","version":"4.1.0"},"meta":{"update":{"min_upgrade_from":4}}})"}) {
+  for (
+      const auto* const output :
+      {"", "no json", "[]", R"({"update":{"version":"4.1.0"}})",
+       R"({"update":{"compatible":"","version":"4.1.0"}})",
+       // The older format has these members at the top level.
+       R"({"compatible":"example-image","version":"4.1.0"})",
+       R"({"update":{"compatible":"a","version":"4.1.0"},"meta":{"update":{"min_upgrade_from":4}}})"}) {
     SCOPED_TRACE(output);
     set("FAKE_STDOUT", output);
     expect_error(client().info(bundle()), Errc::parse_failed);

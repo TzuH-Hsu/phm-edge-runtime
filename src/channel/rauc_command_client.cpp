@@ -57,7 +57,8 @@ std::optional<RaucSlot> parse_slot(const Json& entry) {
   if (!entry.is_object() || entry.size() != 1) {
     return std::nullopt;
   }
-  const auto& values = entry.begin().value();
+  const auto slot = entry.begin();
+  const auto& values = slot.value();
   const auto slot_class = text(member(&values, "class"));
   const auto state = parse_state(text(member(&values, "state")));
   if (!slot_class || !state) {
@@ -65,7 +66,7 @@ std::optional<RaucSlot> parse_slot(const Json& entry) {
   }
   const auto boot_status = text(member(&values, "boot_status"));
   return RaucSlot{
-      .name = entry.begin().key(),
+      .name = slot.key(),
       .slot_class = *slot_class,
       .bootname = text(member(&values, "bootname")),
       .state = *state,
@@ -76,9 +77,9 @@ std::optional<RaucSlot> parse_slot(const Json& entry) {
 // so only its message tells them apart. Anything unknown is a fault: a refused
 // bundle is blocked for good, a fault is tried again.
 bool is_refusal(const posix::CommandResult& result) {
-  constexpr std::array<std::string_view, 3> kRefusals{"signature verification failed: ",
-                                                      "Invalid bundle format: Signature ",
-                                                      "Failed to load manifest: "};
+  constexpr std::array<std::string_view, 3> kRefusals{
+      "signature verification failed: ", "Invalid bundle format: Signature ",
+      "Failed to load manifest: "};
   // A wrong clock or a missing revocation list also fails the verification.
   constexpr std::array<std::string_view, 4> kDeviceFaults{"not yet valid", "has expired", "CRL",
                                                           "Failed to"};
@@ -90,8 +91,9 @@ bool is_refusal(const posix::CommandResult& result) {
     for (const auto refusal : kRefusals) {
       if (line.starts_with(refusal)) {
         const auto reason = std::string_view{line}.substr(refusal.size());
-        return std::ranges::none_of(
-            kDeviceFaults, [&](auto fault) { return reason.find(fault) != reason.npos; });
+        return std::ranges::none_of(kDeviceFaults, [&](auto fault) {
+          return reason.find(fault) != std::string_view::npos;
+        });
       }
     }
   }
@@ -140,9 +142,9 @@ Expected<std::optional<verify::BundleManifest>> RaucCommandClient::info(
     return std::optional<verify::BundleManifest>{};
   }
   if (const auto& [status, output] = result.value(); status != 0) {
-    return make_error(Errc::external_command_failed,
-                      "rauc info: exit status " + std::to_string(status) + ": " +
-                          posix::first_error_line(output));
+    return make_error(Errc::external_command_failed, "rauc info: exit status " +
+                                                         std::to_string(status) + ": " +
+                                                         posix::first_error_line(output));
   }
   const auto json = Json::parse(result.value().output.standard_output, nullptr, false);
   const auto* const update = member(&json, "update");

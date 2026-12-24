@@ -27,8 +27,8 @@ Expected<ImageBundleCheck> check_image_bundle(RaucClient& rauc,
   }
   auto manifest = std::move(info).value();
   if (!manifest) {
-    return ImageBundleCheck{.outcome = verify::CheckOutcome::reject(
-                                ResultCode::rejected_signature, "RAUC refused the bundle"),
+    return ImageBundleCheck{.outcome = verify::CheckOutcome::reject(ResultCode::rejected_signature,
+                                                                    "RAUC refused the bundle"),
                             .manifest = {}};
   }
   auto outcome = checker.check_bundle(*manifest, context);
@@ -57,9 +57,9 @@ Expected<Version> read_image_version(const std::filesystem::path& os_release) {
     return make_error(Errc::io_failed, "cannot read " + os_release.string());
   }
   if (!version) {
-    return make_error(Errc::parse_failed, os_release.string() + (is_present
-                                                                     ? ": invalid IMAGE_VERSION"
-                                                                     : ": no IMAGE_VERSION"));
+    return make_error(
+        Errc::parse_failed,
+        os_release.string() + (is_present ? ": invalid IMAGE_VERSION" : ": no IMAGE_VERSION"));
   }
   return *version;
 }
