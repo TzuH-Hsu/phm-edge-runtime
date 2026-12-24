@@ -6,12 +6,14 @@
 #include <cstdint>
 #include <limits>
 #include <set>
+#include <string>
 #include <string_view>
 #include <tuple>
 
 #include "phm/runtime/channel_kind.hpp"
 #include "phm/runtime/clock.hpp"
 #include "phm/runtime/error.hpp"
+#include "phm/runtime/package_ref.hpp"
 #include "phm/runtime/result_code.hpp"
 #include "phm/runtime/version.hpp"
 #include "support/fake_clock.hpp"
@@ -29,6 +31,35 @@ TEST(Version, ComparesVersionPartsNumerically) {
   EXPECT_LT(*high, (Version{2, 0, 0}));
   EXPECT_LT(*high, (Version{1, 10, 1}));
   EXPECT_EQ(high->to_string(), "1.10.0");
+}
+
+TEST(PackageRef, DirectoryNameKeepsPackagesWithTheSameVersionApart) {
+  const Version version{.major = 1, .minor = 10, .patch = 0};
+  const PackageRef first{.name = "example-model", .version = version};
+  const PackageRef second{.name = "other-model", .version = version};
+  EXPECT_EQ(first.directory_name(), "example-model-1.10.0");
+  EXPECT_EQ(second.directory_name(), "other-model-1.10.0");
+  EXPECT_NE(first, second);
+  EXPECT_EQ(PackageRef::parse_directory_name("example-model-1.10.0"), first);
+}
+
+TEST(PackageRef, RejectsTextThatIsNotADirectoryName) {
+  for (const std::string_view text :
+       {"", "1.0.0", "-1.0.0", "example", "example-1.0", "example-01.0.0", "example-1.0.0-rc1",
+        "a/b-1.0.0", "..-1.0.0", "example model-1.0.0"}) {
+    EXPECT_FALSE(PackageRef::parse_directory_name(text)) << text;
+  }
+}
+
+TEST(PackageRef, ReleaseNameIsOneSafePathComponent) {
+  for (const std::string_view name : {"a", "example-model", "Example_2.x", "...", ".hidden"}) {
+    EXPECT_TRUE(is_valid_release_name(name)) << name;
+  }
+  for (const std::string_view name : {"", ".", "..", "a/b", "a b", "\xc3\xa9"}) {
+    EXPECT_FALSE(is_valid_release_name(name)) << name;
+  }
+  EXPECT_TRUE(is_valid_release_name(std::string(222, 'a')));
+  EXPECT_FALSE(is_valid_release_name(std::string(223, 'a')));
 }
 
 TEST(Version, AcceptsThreeCanonicalUnsignedParts) {

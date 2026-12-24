@@ -56,29 +56,29 @@ class FakeChannel final : public Channel {
  public:
   const std::string& name() const override { return name_; }
   ChannelKind kind() const override { return ChannelKind::model; }
-  Expected<Done> switch_to(const Version& staged) override {
+  Expected<Done> switch_to(const PackageRef& staged) override {
     calls_.emplace_back("switch_to");
     running_ = staged;
     return Done{};
   }
-  Expected<Done> roll_back_to(const Version& safe) override {
+  Expected<Done> roll_back_to(const PackageRef& safe) override {
     calls_.emplace_back("roll_back_to");
     running_ = safe;
     return Done{};
   }
-  Expected<Done> remove(const Version& /*version*/) override {
+  Expected<Done> remove(const PackageRef& /*package*/) override {
     calls_.emplace_back("remove");
     return Done{};
   }
-  Expected<std::optional<Version>> running_version() const override {
-    calls_.emplace_back("running_version");
+  Expected<std::optional<PackageRef>> running_package() const override {
+    calls_.emplace_back("running_package");
     return running_;
   }
   const std::vector<std::string_view>& calls() const { return calls_; }
 
  private:
   std::string name_ = "model";
-  std::optional<Version> running_;
+  std::optional<PackageRef> running_;
   mutable std::vector<std::string_view> calls_;
 };
 
@@ -96,15 +96,16 @@ TEST(UpdateInterfaces, ApplicationCanComposeItsOwnImplementations) {
   const auto& target = targets.value().targets.front();
   ASSERT_EQ(target.channel, channel.name());
   EXPECT_EQ(channel.kind(), ChannelKind::model);
-  ASSERT_TRUE(channel.switch_to(target.version));
-  const auto running = channel.running_version();
+  ASSERT_TRUE(channel.switch_to({.name = target.name, .version = target.version}));
+  const auto running = channel.running_package();
   ASSERT_TRUE(running);
-  EXPECT_EQ(running.value(), (Version{.major = 2, .minor = 2, .patch = 0}));
+  EXPECT_EQ(running.value(),
+            (PackageRef{.name = "example-model", .version = {.major = 2, .minor = 2, .patch = 0}}));
   const auto probe = health.read_probe();
   ASSERT_TRUE(probe);
   EXPECT_EQ(probe.value().format_version, 1);
   EXPECT_EQ(probe.value().written_at, parse_wall_time("2026-01-01T00:10:00.000Z"));
-  EXPECT_EQ(fake_channel.calls(), (std::vector<std::string_view>{"switch_to", "running_version"}));
+  EXPECT_EQ(fake_channel.calls(), (std::vector<std::string_view>{"switch_to", "running_package"}));
 }
 
 }  // namespace

@@ -18,6 +18,7 @@ add_library(phm_edge_runtime STATIC
   health/probe_data.cpp
   health/probe_file.cpp
   health/wall_time_json.cpp
+  package_ref.cpp
   result_code.cpp
   service/validation.cpp
   state/file_ops.cpp
