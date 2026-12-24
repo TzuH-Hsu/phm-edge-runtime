@@ -11,6 +11,8 @@
 
 add_library(phm_edge_runtime STATIC
   channel_kind.cpp
+  compat/active_input.cpp
+  compat/compatibility.cpp
   clock.cpp
   config/settings.cpp
   error.cpp
