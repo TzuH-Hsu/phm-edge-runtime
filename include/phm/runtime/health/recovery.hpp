@@ -47,7 +47,7 @@ struct RecoveryState {
 
 struct RecoveryDecision {
   RecoveryAction action{};
-  RecoveryState next{};         // what the caller writes back to the state file
+  RecoveryState next{};         // what the caller writes back before the action
   bool restart_warmup = false;  // call HealthMonitor::restart_warmup after the action
 
   friend bool operator==(const RecoveryDecision&, const RecoveryDecision&) = default;

@@ -118,7 +118,10 @@ and the evidence used by health checks.
 - While the application is stopped because no retained version is compatible, it
   does nothing and counts nothing. The compatibility check handles that state.
 
-The caller carries out the action, then writes `next` with the verdict in one
-state update. It logs one line for each recovery. The state file holds only
+`HealthMonitor::check_and_store` has stored the verdict already. The caller
+writes the counts of `next` before it carries out the action, because an image
+rollback reboots the device. It leaves the recorded count of the channel to roll
+back unchanged, so that `rollback_due` repeats the decision after a power loss.
+It logs one line for each recovery. The state file holds only
 `healthy`, `unmet` and `recovery_attempts` for this, so repeated recoveries of a
 safe version are visible as a growing `recovery_attempts`.
