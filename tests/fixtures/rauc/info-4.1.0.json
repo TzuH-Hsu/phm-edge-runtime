@@ -1,0 +1,18 @@
+{
+  "manifest-hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "update": {
+    "compatible": "example-image",
+    "version": "4.1.0",
+    "description": "example image",
+    "build": "20260101000000"
+  },
+  "bundle": {
+    "format": "verity"
+  },
+  "images": [],
+  "meta": {
+    "update": {
+      "min_upgrade_from": "4.0.0"
+    }
+  }
+}

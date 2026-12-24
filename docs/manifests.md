@@ -161,6 +161,28 @@ After RAUC verifies an image bundle, compare its signed `[update]`
 the same target-version and update-policy checks before asking RAUC to install.
 RAUC handles the image signature and payload integrity.
 
+`channel::check_image_bundle` runs these checks and changes no slot. It reads
+the manifest with `rauc info --output-format=json-2`, which needs RAUC 1.10 or
+later. The older `json` format has no meta sections. A bundle that RAUC refuses
+is `rejected_signature`. When RAUC cannot run, or the bundle file cannot be
+read, the check fails without a result, so that a fault of the device does not
+block a good release.
+
+Write the minimum version into the bundle manifest like this:
+
+```ini
+[meta.update]
+min_upgrade_from=4.0.0
+```
+
+`channel::RaucCommandClient` also installs a bundle, reads the slots, marks the
+booted slot good and activates a slot by its name. Set `activate-installed=false`
+in the RAUC system configuration, so that an installed slot is only activated
+by that separate call. When `boot_primary` is missing or a `boot_status` is
+`unknown`, the boot state is undecided: do not take it for a rollback.
+`channel::read_image_version` reads the version of the running image from
+`IMAGE_VERSION` in `update.image_version_file`.
+
 ## Installed packages
 
 `channel::DirectoryChannel` keeps each application or model package in its own

@@ -127,6 +127,15 @@ phm_runtime_add_unit_test(directory_channel_test
   LIBS phm_edge_runtime::phm_edge_runtime
 )
 
+foreach(test_name image_checks_test rauc_command_client_test)
+  phm_runtime_add_unit_test(${test_name}
+    SOURCES unit/${test_name}.cpp
+    LIBS phm_edge_runtime::phm_edge_runtime
+  )
+  target_compile_definitions(${test_name} PRIVATE
+    PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+endforeach()
+
 phm_runtime_add_unit_test(service_manager_test
   SOURCES unit/service_manager_test.cpp
   LIBS phm_edge_runtime::phm_edge_runtime

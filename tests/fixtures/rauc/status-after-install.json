@@ -1,0 +1,44 @@
+{
+  "compatible": "example-image",
+  "variant": "",
+  "booted": "A",
+  "boot_primary": "rootfs.1",
+  "slots": [
+    {
+      "rootfs.0": {
+        "class": "rootfs",
+        "device": "/dev/example0p2",
+        "type": "ext4",
+        "bootname": "A",
+        "state": "booted",
+        "parent": null,
+        "mountpoint": "/",
+        "boot_status": "good"
+      }
+    },
+    {
+      "rootfs.1": {
+        "class": "rootfs",
+        "device": "/dev/example0p3",
+        "type": "ext4",
+        "bootname": "B",
+        "state": "inactive",
+        "parent": null,
+        "mountpoint": null,
+        "boot_status": "good"
+      }
+    },
+    {
+      "data.0": {
+        "class": "data",
+        "device": "/dev/example0p4",
+        "type": "ext4",
+        "bootname": null,
+        "state": "active",
+        "parent": null,
+        "mountpoint": "/data",
+        "boot_status": null
+      }
+    }
+  ]
+}

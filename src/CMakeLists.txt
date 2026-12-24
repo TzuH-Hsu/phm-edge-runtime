@@ -11,7 +11,9 @@
 
 add_library(phm_edge_runtime STATIC
   channel/directory_channel.cpp
+  channel/image_checks.cpp
   channel/posix_link_ops.cpp
+  channel/rauc_command_client.cpp
   channel_kind.cpp
   compat/active_input.cpp
   compat/compatibility.cpp
