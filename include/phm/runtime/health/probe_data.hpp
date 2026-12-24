@@ -56,6 +56,22 @@ struct InferenceSkip {
 
 enum class QueueWriteResult : std::uint8_t { ok, full, failed };
 
+// The application's connection to the server.
+struct LinkStatus {
+  bool up = false;
+  std::optional<WallTime> up_since{};  // Start of the current up period.
+
+  friend bool operator==(const LinkStatus&, const LinkStatus&) = default;
+};
+
+struct UploadBacklog {
+  // When the oldest upload that the server has not acknowledged was queued;
+  // empty when nothing is pending.
+  std::optional<WallTime> oldest_pending_queued_at{};
+
+  friend bool operator==(const UploadBacklog&, const UploadBacklog&) = default;
+};
+
 // A missing element represents NaN or infinity (null in the file).
 using InferenceOutput = std::vector<std::optional<double>>;
 
@@ -79,6 +95,8 @@ struct ProbeData {
   std::optional<std::uint64_t> consecutive_zero_outputs{};
   std::optional<QueueWriteResult> last_queue_write_result{};
   std::optional<std::uint64_t> queue_write_failures_total{};
+  std::optional<LinkStatus> link{};               // Empty also when it is malformed.
+  std::optional<UploadBacklog> upload_backlog{};  // Empty also when it is malformed.
   // Reader observations for malformed evidence, independent of the other probe fields.
   bool malformed_inference_skip = false;
   bool malformed_queue_evidence = false;
@@ -90,7 +108,8 @@ struct ProbeData {
 // Accepts version 1 and newer versions, ignoring unknown fields. Returns
 // unsupported_format below 1, or parse_failed for invalid input, including
 // files larger than kMaxProbeFileBytes. Malformed skip and queue evidence
-// is signaled in the returned snapshot so other checks can still use it.
+// is signaled in the returned snapshot, and a malformed link or upload backlog
+// is left out, so other checks can still use it.
 [[nodiscard]] Expected<ProbeData> parse_probe_data(std::string_view json_text);
 
 }  // namespace phm::runtime::health

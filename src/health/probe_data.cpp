@@ -232,6 +232,37 @@ void read_queue_evidence(const Json& value, ProbeData& probe) {
   }
 }
 
+// A member that must be present as a timestamp or null.
+std::optional<WallTime> read_time_or_null(const Json& object, std::string_view key) {
+  const auto* value = member(object, key);
+  if (value == nullptr) {
+    throw InvalidMember{key};
+  }
+  return read_optional<WallTime>(object, key, read_json_wall_time);
+}
+
+// These members only delay downloads, so a malformed one counts as absent.
+void read_upload_state(const Json& value, ProbeData& probe) {
+  const auto* link = member(value, "link");
+  const auto* backlog = member(value, "upload_backlog");
+  try {
+    if (link != nullptr && link->is_object()) {
+      const auto up = checked(read_optional<bool>(*link, "up", read_boolean), "up");
+      probe.link = LinkStatus{.up = up, .up_since = read_time_or_null(*link, "up_since")};
+    }
+  } catch (const InvalidMember&) {
+    probe.link.reset();
+  }
+  try {
+    if (backlog != nullptr && backlog->is_object()) {
+      probe.upload_backlog = UploadBacklog{
+          .oldest_pending_queued_at = read_time_or_null(*backlog, "oldest_pending_queued_at")};
+    }
+  } catch (const InvalidMember&) {
+    probe.upload_backlog.reset();
+  }
+}
+
 ProbeData read_probe_members(const Json& value, std::int64_t version) {
   ProbeData probe{
       .format_version = version,
@@ -259,6 +290,7 @@ ProbeData read_probe_members(const Json& value, std::int64_t version) {
   };
   read_skip_evidence(value, probe);
   read_queue_evidence(value, probe);
+  read_upload_state(value, probe);
   return probe;
 }
 

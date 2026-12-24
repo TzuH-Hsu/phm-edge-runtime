@@ -41,6 +41,7 @@ add_library(phm_edge_runtime STATIC
   state/resume.cpp
   state/state_document.cpp
   state/state_store.cpp
+  update/backlog_gate.cpp
   update/command_source.cpp
   update/service_notifier.cpp
   update/source_json.cpp

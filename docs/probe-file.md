@@ -40,6 +40,11 @@ UTC with millisecond precision (`YYYY-MM-DDTHH:MM:SS.mmmZ`). Versions use
 | `queue_write_failures_total` | Unsigned 64-bit integer or null | Durable count of actual append failures |
 | `last_queue_write_failure_at` | Timestamp or null | Time of the latest actual append failure |
 | `last_binding_switch_at` | Timestamp or null | Last input-mapping switch |
+| `link` | Object, none | Connection of the application to the server |
+| `link.up` | Boolean, required inside `link` | The connection is up |
+| `link.up_since` | Timestamp or null, required inside `link` | Start of the current up period; null while the connection is down |
+| `upload_backlog` | Object, none | Uploads that wait for delivery |
+| `upload_backlog.oldest_pending_queued_at` | Timestamp or null, required inside `upload_backlog` | When the oldest upload that the server has not acknowledged was queued; null when none is pending |
 
 ### Sampling and inference
 
@@ -109,6 +114,29 @@ baseline. Persist the accepted count in
 `health.last_observed_queue_write_failures_total` under the state lock
 with the verdict. Reset the baseline only during coordinated
 reinitialisation of both persisted counters.
+
+### Uploads before downloads
+
+After the connection comes back, `update::BacklogGate` holds the start of a
+download until the uploads that were waiting at that moment are delivered,
+because both use the same connection. The backlog counts as delivered when
+`oldest_pending_queued_at` is null or later than `link.up_since`, so uploads
+queued after the reconnect never extend the wait. Set `link.up_since` anew
+each time the connection comes back.
+
+The gate does not hold a download when
+
+- the application is stopped because no installed version is compatible,
+- the connection is down: the download meets that itself and backs off,
+- the probe file cannot be read, is older than two health check intervals, or
+  has no valid `link` and `upload_backlog`: a broken application must not block
+  its replacement, or
+- `update.backlog_wait_max_s` has passed since `link.up_since`.
+
+Evaluate the gate before every call that starts or resumes a download, and
+again at the latest one health check interval after a hold. It does not delay
+queries for a target or the switch to a version that is already staged. Log
+each change of the reason, and each reconnect that the gate reports.
 
 ## Check timing and results
 
