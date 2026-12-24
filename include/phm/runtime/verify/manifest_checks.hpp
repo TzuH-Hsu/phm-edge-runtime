@@ -26,6 +26,8 @@ enum class CheckStatus : std::uint8_t {
   rejected,    // final: `code` holds the rejected_* result code
 };
 
+enum class PayloadAttempt : std::uint8_t { initial, clean_refetch };
+
 struct CheckOutcome {
   // Public result fields support aggregate initialization.
   // NOLINTBEGIN(misc-non-private-member-variables-in-classes,readability-redundant-member-init)
@@ -80,10 +82,18 @@ class ManifestChecker {
       std::span<const std::byte> manifest_json, std::span<const std::byte> signature_der,
       const CheckContext& context) const;
 
-  // Step 4 after download. The caller owns deletion and refetch, and keeps
-  // the normalised paths of completed refetches for this staged identity
-  // across restarts. An interrupted refetch continues the same attempt.
-  // Error: a listed file is missing (not_found) or cannot be read (io_failed).
+  // Step 4 for one completed candidate, before publishing it. Select the entry
+  // from the accepted manifest. The caller opens the candidate safely and
+  // keeps it stable throughout verification and publication. The checker
+  // borrows the readable regular-file descriptor without changing its offset
+  // or closing it. Local stat, read and digest failures are operational errors.
+  [[nodiscard]] Expected<CheckOutcome> check_staged_file(const ManifestFile& entry, int fd,
+                                                         PayloadAttempt attempt) const;
+
+  // Step 4 for an existing directory of completed payloads. The caller owns
+  // deletion and refetch and tracks the normalised paths of refetches for
+  // this staged identity across restarts. An interrupted refetch continues
+  // the same attempt. Missing paths return not_found.
   [[nodiscard]] Expected<CheckOutcome> check_staged_files(
       const Manifest& manifest, const std::filesystem::path& files_dir,
       const std::set<std::string>& refetched) const;

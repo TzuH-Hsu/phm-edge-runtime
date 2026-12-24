@@ -262,6 +262,43 @@ TEST_F(StateStoreTest, UpdateReadsNewRevisionAndKeepsUnknownMembers) {
 
 // GoogleTest assertion macros inflate the measured complexity.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(StateStoreTest, HealthUpdatePreservesUnknownMembersAcrossReopen) {
+  auto store_options = options();
+  store_options.channels.clear();
+  for (const int format : {1, 3}) {
+    SCOPED_TRACE(format);
+    write_text(options().state_file, "{\"format_version\":" + std::to_string(format) + R"(,
+      "revision":1,"channels":{},"health":{
+        "last_observed_queue_write_failures_total": 18446744073709551615,
+        "future_health": {"evidence":[true,null,{"count":18446744073709551615}]}
+      }
+    })");
+    {
+      const auto store = StateStore::open(store_options, clock());
+      ASSERT_TRUE(store) << store.error().message;
+      const auto updated = store.value()->update([](const StateDocument& current) {
+        auto next = current;
+        ++next.health.recovery_attempts;
+        return next;
+      });
+      ASSERT_TRUE(updated) << updated.error().message;
+    }
+    const auto reopened = StateStore::open(store_options, clock());
+    ASSERT_TRUE(reopened) << reopened.error().message;
+    const auto& document = reopened.value()->document();
+    EXPECT_EQ(document.format_version, format);
+    EXPECT_EQ(document.revision, 2U);
+    EXPECT_EQ(document.health.recovery_attempts, 1U);
+    const UnknownMembers expected{
+        {"future_health", R"({"evidence":[true,null,{"count":18446744073709551615}]})"},
+        {"last_observed_queue_write_failures_total", "18446744073709551615"},
+    };
+    EXPECT_EQ(document.health.unknown, expected);
+  }
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_F(StateStoreTest, ReopensWithTheOldOrNewDocumentAfterEachInterruptedWriteStep) {
   const auto text = fixture("state/state_v1.json");
   const auto old = decode_state_document(text);
