@@ -35,7 +35,9 @@ ChannelRecord record_after_resume(const ChannelRecord& record, ResumeAction acti
   next.state = ChannelState::trial;
   next.current = record.target;
   next.current_artifact_id = record.target_artifact_id;
+  next.current_name = record.target_name;
   next.target.reset();
+  next.target_name.reset();
   next.target_artifact_id.reset();
   next.trial_started_at.reset();
   next.applied_at.reset();
