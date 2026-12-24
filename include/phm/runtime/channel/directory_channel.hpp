@@ -79,6 +79,9 @@ class DirectoryChannel final : public update::Channel {
   // current is not what its name says. invalid_argument: a package with this
   // name and version but another manifest is installed.
   [[nodiscard]] Expected<Done> switch_to(const PackageRef& staged) override;
+  // The first half of switch_to(): leaves current as it is. Verify the installed
+  // copy, then select it with roll_back_to().
+  [[nodiscard]] Expected<Done> install(const PackageRef& staged);
   // Points current at an installed package, with the same failure rules.
   [[nodiscard]] Expected<Done> roll_back_to(const PackageRef& safe) override;
   // Deletes an installed package; invalid_argument for the current one.
@@ -97,8 +100,6 @@ class DirectoryChannel final : public update::Channel {
  private:
   DirectoryChannel(DirectoryChannelOptions options, std::unique_ptr<LinkOps> link_ops);
 
-  [[nodiscard]] Expected<Done> install(const PackageRef& package,
-                                       const std::filesystem::path& staged);
   // Deletes an installed package that is not current.
   [[nodiscard]] Expected<Done> discard(const PackageRef& package);
   [[nodiscard]] Expected<Done> point_current_at(const PackageRef& package);

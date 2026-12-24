@@ -11,6 +11,8 @@
 
 add_library(phm_edge_runtime STATIC
   channel/combination_check.cpp
+  channel/coordinator_rollback.cpp
+  channel/coordinator_state.cpp
   channel/directory_channel.cpp
   channel/switch_coordinator.cpp
   channel/posix_link_ops.cpp

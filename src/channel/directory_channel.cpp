@@ -358,11 +358,7 @@ Expected<std::vector<PackageRef>> DirectoryChannel::retained_packages() const {
 }
 
 Expected<Done> DirectoryChannel::switch_to(const PackageRef& staged) {
-  if (!is_valid_release_name(staged.name)) {
-    return invalid_name();
-  }
-  const auto source = options_.staging_dir / options_.name / staged.version.to_string();
-  if (auto installed = install(staged, source); !installed) {
+  if (auto installed = install(staged); !installed) {
     return installed;
   }
   return point_current_at(staged);
@@ -372,7 +368,11 @@ Expected<Done> DirectoryChannel::roll_back_to(const PackageRef& safe) {
   return is_valid_release_name(safe.name) ? point_current_at(safe) : invalid_name();
 }
 
-Expected<Done> DirectoryChannel::install(const PackageRef& package, const fs::path& staged) {
+Expected<Done> DirectoryChannel::install(const PackageRef& package) {
+  if (!is_valid_release_name(package.name)) {
+    return invalid_name();
+  }
+  const auto staged = options_.staging_dir / options_.name / package.version.to_string();
   const auto target = package_dir(package);
   const auto installed = is_present(target);
   const auto available = is_present(staged);

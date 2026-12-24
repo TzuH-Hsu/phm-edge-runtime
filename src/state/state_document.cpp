@@ -72,6 +72,7 @@ void directory_fields(Record& record, Field& field) {
   field("safe_name", record.safe_name);
   field("target_name", record.target_name);
   field("pending_rollback", record.pending_rollback);
+  field("package_artifact_ids", record.package_artifact_ids);
   field("restart_pending", record.restart_pending);
   field("start_refused", record.start_refused);
 }

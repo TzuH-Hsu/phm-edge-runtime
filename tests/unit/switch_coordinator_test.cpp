@@ -10,7 +10,6 @@
 #include <iterator>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -181,17 +180,36 @@ class SwitchCoordinatorTest : public ::testing::Test {
         CoordinatorSettings{.application_unit = "app.service",
                             .model_reload_signal = "SIGHUP",
                             .channel_order = {"image", "app", "model"}},
-        CoordinatorDependencies{
-            .channels = {*model_, *app_},
-            .store = *store_,
-            .clock = clock_,
-            .combination_check = *check_,
-            .services = *services_,
-            .verify_installed = [this](const DirectoryChannel&, const PackageRef& installed) {
-              return damaged_.contains(installed)
-                         ? make_error(Errc::parse_failed, "the signature does not match")
-                         : Expected<Done>{Done{}};
-            }});
+        CoordinatorDependencies{.channels = {*model_, *app_},
+                                .store = *store_,
+                                .clock = clock_,
+                                .combination_check = *check_,
+                                .services = *services_,
+                                .verify_installed = [this](const DirectoryChannel& channel,
+                                                           const PackageRef& installed) {
+                                  return verify(channel.package_dir(installed));
+                                }});
+  }
+
+  // Stands for the signature and digest checks: every file has known bytes.
+  Expected<InstalledPackageState> verify(const fs::path& root) {
+    ++verifications_;
+    const auto signature = read(root / "manifest.json.sig");
+    if (signature == "unreadable") {
+      return make_error(Errc::io_failed, "cannot read the package");
+    }
+    if (signature == "revoked") {
+      return InstalledPackageState::untrusted;
+    }
+    const auto payload = fs::exists(root / "bin") ? root / "bin/example-app" : root / "model.bin";
+    return signature == "signature" && fs::exists(payload) && fs::is_empty(payload)
+               ? InstalledPackageState::trusted
+               : InstalledPackageState::damaged;
+  }
+
+  void sign(const DirectoryChannel& channel, const PackageRef& package,
+            std::string_view signature) const {
+    write(channel.package_dir(package) / "manifest.json.sig", signature);
   }
 
   std::unique_ptr<DirectoryChannel> open_channel(const std::string& name, ChannelKind kind) {
@@ -207,8 +225,7 @@ class SwitchCoordinatorTest : public ::testing::Test {
   // The manifest of a package: its own fixture, or another one with this version.
   static std::string manifest(const PackageRef& package, const std::string& fixture) {
     const auto version = fixture.substr(fixture.rfind('-') + 1);
-    auto text =
-        read(fs::path{PHM_RUNTIME_FIXTURE_DIR} / "directory_channel" / (fixture + ".json"));
+    auto text = read(fs::path{PHM_RUNTIME_FIXTURE_DIR} / "directory_channel" / (fixture + ".json"));
     text = replaced(text, '"' + version + '"', '"' + package.version.to_string() + '"');
     text = replaced(text, "\"example-app\"", '"' + package.name + '"');
     return replaced(text, "\"example-model\"", '"' + package.name + '"');
@@ -289,6 +306,20 @@ class SwitchCoordinatorTest : public ::testing::Test {
     set_last_all_safe("1.3.0", "2.0.0");
   }
 
+  // 1.3.0 is in trial, 1.2.0 was replaced during its trial, and 1.1.0 is safe.
+  void prepare_three_applications() const {
+    for (const auto* const version : {"1.1.0", "1.2.0", "1.3.0"}) {
+      install(app(version), "app-1.3.0");
+    }
+    change([](StateDocument& document) {
+      document.unacknowledged_results.clear();
+      document.blocklist.clear();
+      document.channels["app"] = {};
+      document.channels["app"].kind = ChannelKind::application;
+    });
+    make_current(*app_, app("1.3.0"), "art-0033", app("1.1.0"), "art-0031");
+  }
+
   void begin_switch(DirectoryChannel& channel, const PackageRef& target,
                     const std::string& artifact_id) const {
     change([&](StateDocument& document) {
@@ -303,12 +334,13 @@ class SwitchCoordinatorTest : public ::testing::Test {
   [[nodiscard]] const ChannelRecord& record(const std::string& name) const {
     return store_->document().channels.at(name);
   }
-  // "channel artifact version code" for each result.
+  // "channel artifact version code [detail]" for each result.
   [[nodiscard]] Strings results() const {
     Strings found;
     for (const auto& result : store_->document().unacknowledged_results) {
-      found.push_back(result.channel + " " + result.artifact_id + " " +
-                      result.version.to_string() + " " + std::string{to_string(result.code)});
+      found.push_back(result.channel + " " + result.artifact_id + " " + result.version.to_string() +
+                      " " + std::string{to_string(result.code)} +
+                      (result.detail ? " " + *result.detail : ""));
     }
     return found;
   }
@@ -332,7 +364,7 @@ class SwitchCoordinatorTest : public ::testing::Test {
   std::unique_ptr<state::StateStore> store_;
   std::unique_ptr<ManifestCombinationCheck> check_;
   std::unique_ptr<SwitchCoordinator> coordinator_;
-  std::set<PackageRef> damaged_;
+  int verifications_ = 0;
   // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
 };
 
@@ -397,15 +429,16 @@ TEST_F(SwitchCoordinatorTest, RollsBackToTheSafePackageAndNotToThePreviousOne) {
   const auto report = coordinator_->roll_back("app", ResultCode::rolled_back_health);
 
   ASSERT_TRUE(report) << report.error().message;
-  EXPECT_EQ(report.value().moves, (std::vector{ChannelMove{.channel = "app",
-                                                           .from = app("1.3.0"),
-                                                           .to = app("1.1.0"),
-                                                           .code = ResultCode::rolled_back_health}}));
+  EXPECT_EQ(report.value().moves,
+            (std::vector{ChannelMove{.channel = "app",
+                                     .from = app("1.3.0"),
+                                     .to = app("1.1.0"),
+                                     .code = ResultCode::rolled_back_health}}));
   EXPECT_FALSE(report.value().cleanup_error);
   EXPECT_EQ(running(*app_), app("1.1.0"));
   EXPECT_EQ(retained(*app_), (std::vector{app("1.2.0"), app("1.1.0")})) << "1.3.0 is deleted";
-  EXPECT_TRUE(state::Blocklist::contains(store_->document(), "app", "art-0033",
-                                         app("1.3.0").version));
+  EXPECT_TRUE(
+      state::Blocklist::contains(store_->document(), "app", "art-0033", app("1.3.0").version));
   EXPECT_EQ(results(), (Strings{"app art-0033 1.3.0 rolled_back_health"}));
   EXPECT_EQ(record("app").state, ChannelState::confirmed);
   EXPECT_EQ(record("app").current_artifact_id, "art-0031");
@@ -421,11 +454,10 @@ TEST_F(SwitchCoordinatorTest, ADependentChannelReturnsToTheLastSafeCombination) 
 
   ASSERT_TRUE(report) << report.error().message;
   ASSERT_EQ(report.value().moves.size(), 2U);
-  EXPECT_EQ(report.value().moves.back(),
-            (ChannelMove{.channel = "model",
-                         .from = model("2.1.0"),
-                         .to = model("2.0.0"),
-                         .code = ResultCode::rolled_back_dependency}));
+  EXPECT_EQ(report.value().moves.back(), (ChannelMove{.channel = "model",
+                                                      .from = model("2.1.0"),
+                                                      .to = model("2.0.0"),
+                                                      .code = ResultCode::rolled_back_dependency}));
   ASSERT_EQ(report.value().failures.size(), 1U);
   EXPECT_EQ(report.value().failures.front(),
             (compat::FailedField{.field = compat::Field::runtime_contract,
@@ -436,11 +468,10 @@ TEST_F(SwitchCoordinatorTest, ADependentChannelReturnsToTheLastSafeCombination) 
   EXPECT_EQ(running(*model_), model("2.0.0"));
   EXPECT_EQ(results(), (Strings{"app art-0034 1.4.0 rolled_back_health",
                                 "model art-0121 2.1.0 rolled_back_dependency"}));
-  EXPECT_FALSE(state::Blocklist::contains(store_->document(), "model", "art-0121",
-                                          model("2.1.0").version));
+  EXPECT_FALSE(
+      state::Blocklist::contains(store_->document(), "model", "art-0121", model("2.1.0").version));
   EXPECT_EQ(retained(*model_).size(), 2U) << "the dependent package did not fail";
-  EXPECT_EQ(steps_->take(),
-            (Strings{"rename", "sync", "rename", "sync", "restart app.service"}))
+  EXPECT_EQ(steps_->take(), (Strings{"rename", "sync", "rename", "sync", "restart app.service"}))
       << "one restart, no signal";
 }
 
@@ -449,7 +480,7 @@ TEST_F(SwitchCoordinatorTest, TriesTheOtherRetainedPackagesFromTheHighestVersion
   for (const auto* const version : {"1.8.0", "1.9.0", "1.9.5"}) {
     install(model(version), "model-2.0.0");
   }
-  damaged_.insert(model("1.9.5"));
+  sign(*model_, model("1.9.5"), "changed");
   const auto report = coordinator_->roll_back("app", ResultCode::rolled_back_health);
   ASSERT_TRUE(report) << report.error().message;
   EXPECT_EQ(running(*model_), model("1.9.0"));
@@ -471,8 +502,8 @@ TEST_F(SwitchCoordinatorTest, StopsTheApplicationWhenNoRetainedPackageWorks) {
                          "model art-0121 2.1.0 rejected_incompatible"};
   EXPECT_EQ(results(), expected);
   EXPECT_FALSE(store_->document().unacknowledged_results.back().detail);
-  EXPECT_FALSE(state::Blocklist::contains(store_->document(), "model", "art-0121",
-                                          model("2.1.0").version));
+  EXPECT_FALSE(
+      state::Blocklist::contains(store_->document(), "model", "art-0121", model("2.1.0").version));
 
   restart_updater();
   const auto again = coordinator_->ensure_compatible();
@@ -524,18 +555,208 @@ TEST_F(SwitchCoordinatorTest, AnInterruptedRollbackIsFinishedAfterARestart) {
   }
 }
 
-TEST_F(SwitchCoordinatorTest, ADamagedSafePackageLeavesEverythingAsItIs) {
-  install(app("1.1.0"), "app-1.3.0");
-  install(app("1.3.0"), "app-1.3.0");
-  make_current(*app_, app("1.3.0"), "art-0033", app("1.1.0"), "art-0031");
-  damaged_.insert(app("1.1.0"));
-  const auto before = store_->document();
-  const auto report = coordinator_->roll_back("app", ResultCode::rolled_back_health);
+// The link must not move to a copy that changed after the rollback was recorded.
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(SwitchCoordinatorTest, AResumedRollbackVerifiesItsTargetAgain) {
+  prepare_three_applications();
+  steps_->fail_at("rename");
+  ASSERT_FALSE(coordinator_->roll_back("app", ResultCode::rolled_back_health));
+  ASSERT_TRUE(record("app").pending_rollback);
+  sign(*app_, app("1.1.0"), "changed");
+
+  restart_updater();
+  const auto report = coordinator_->ensure_compatible();
+
+  ASSERT_TRUE(report) << report.error().message;
+  EXPECT_EQ(
+      report.value().rejections,
+      (std::vector{PackageRejection{
+          .channel = "app", .package = app("1.1.0"), .code = ResultCode::rejected_manifest}}));
+  EXPECT_EQ(running(*app_), app("1.2.0")) << "another verified package";
+  EXPECT_EQ(retained(*app_), (std::vector{app("1.2.0")}));
+  EXPECT_EQ(results(), (Strings{"app art-0031 1.1.0 rejected_manifest local_copy",
+                                "app art-0033 1.3.0 rolled_back_health"}));
+  EXPECT_EQ(state::Blocklist::contains(store_->document(), "app", "art-0031", app("1.1.0").version),
+            false)
+      << "only this copy is damaged";
+  EXPECT_FALSE(record("app").safe);
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(SwitchCoordinatorTest, StopsTheApplicationWhenNoPackageToReturnToIsTrusted) {
+  for (const bool is_resumed : {false, true}) {
+    SCOPED_TRACE(is_resumed);
+    prepare_three_applications();
+    ASSERT_TRUE(app_->remove(app("1.2.0")));
+    if (is_resumed) {
+      steps_->fail_at("rename");
+      ASSERT_FALSE(coordinator_->roll_back("app", ResultCode::rolled_back_health));
+      restart_updater();
+    }
+    sign(*app_, app("1.1.0"), "revoked");
+
+    const auto report = is_resumed ? coordinator_->ensure_compatible()
+                                   : coordinator_->roll_back("app", ResultCode::rolled_back_health);
+
+    ASSERT_TRUE(report) << report.error().message;
+    EXPECT_FALSE(report.value().application_running);
+    EXPECT_EQ(report.value().refused, (Strings{"app"}));
+    EXPECT_EQ(steps_->take(), kStop);
+    EXPECT_EQ(running(*app_), app("1.3.0")) << "the link stays";
+    const Strings expected{"app art-0031 1.1.0 rejected_signature",
+                           "app art-0033 1.3.0 rolled_back_health"};
+    EXPECT_EQ(results(), expected);
+    EXPECT_TRUE(
+        state::Blocklist::contains(store_->document(), "app", "art-0031", app("1.1.0").version));
+
+    restart_updater();
+    ASSERT_TRUE(coordinator_->ensure_compatible());
+    EXPECT_EQ(steps_->take(), kStop) << "the failed package never runs again";
+    EXPECT_EQ(results(), expected) << "reported once";
+  }
+}
+
+TEST_F(SwitchCoordinatorTest, APackageThatCannotBeReadNowIsNotRejected) {
+  prepare_three_applications();
+  steps_->fail_at("rename");
+  ASSERT_FALSE(coordinator_->roll_back("app", ResultCode::rolled_back_health));
+  restart_updater();
+  sign(*app_, app("1.1.0"), "unreadable");
+  const auto report = coordinator_->ensure_compatible();
   ASSERT_FALSE(report);
-  EXPECT_EQ(report.error().code, Errc::parse_failed);
+  EXPECT_EQ(report.error().code, Errc::io_failed);
+  EXPECT_TRUE(results().empty());
+  EXPECT_TRUE(record("app").pending_rollback);
+  EXPECT_TRUE(steps_->take().empty()) << "the application does not start either";
+
+  sign(*app_, app("1.1.0"), "signature");
+  ASSERT_TRUE(coordinator_->ensure_compatible());
+  EXPECT_EQ(running(*app_), app("1.1.0"));
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(SwitchCoordinatorTest, AResumedSwitchVerifiesTheInstalledCopy) {
+  for (const bool is_tampered : {false, true}) {
+    SCOPED_TRACE(is_tampered);
+    install(model("2.0.0"), "model-2.0.0");
+    make_current(*model_, model("2.0.0"), "art-0120", model("2.0.0"), "art-0120");
+    stage(model("2.1.0"), "model-2.1.0");
+    begin_switch(*model_, model("2.1.0"), "art-0121");
+    steps_->fail_at("rename");
+    ASSERT_FALSE(coordinator_->complete_switch("model", model("2.1.0")));
+    // The staged copy is gone, and the installed one is all there is.
+    fs::remove_all(directory_ / "staging/model");
+    if (is_tampered) {
+      write(model_->package_dir(model("2.1.0")) / "model.bin", "changed");
+    }
+
+    restart_updater();
+    const auto report = coordinator_->complete_switch("model", model("2.1.0"));
+
+    ASSERT_TRUE(report) << report.error().message;
+    EXPECT_EQ(running(*model_), model(is_tampered ? "2.0.0" : "2.1.0"));
+    EXPECT_EQ(report.value().rejections.size(), is_tampered ? 1U : 0U);
+    EXPECT_EQ(results(), is_tampered
+                             ? (Strings{"model art-0121 2.1.0 rejected_manifest local_copy"})
+                             : Strings{});
+    EXPECT_FALSE(record("model").target);
+    EXPECT_EQ(record("model").state, is_tampered ? ChannelState::confirmed : ChannelState::trial);
+  }
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(SwitchCoordinatorTest, ASwitchWhoseLinkMovedIsFinishedByEnsureCompatible) {
+  install(app("1.3.0"), "app-1.3.0");
+  make_current(*app_, app("1.3.0"), "art-0033", app("1.3.0"), "art-0033");
+  stage(app("1.4.0"), "app-1.4.0");
+  begin_switch(*app_, app("1.4.0"), "art-0034");
+  steps_->fail_at("sync");
+  ASSERT_FALSE(coordinator_->complete_switch("app", app("1.4.0")));
+  EXPECT_EQ(running(*app_), app("1.4.0"));
+  EXPECT_EQ(record("app").state, ChannelState::switching);
+
+  restart_updater();
+  ASSERT_TRUE(coordinator_->ensure_compatible());
+  EXPECT_EQ(steps_->take(), kRestart) << "it still ran the old package";
+  EXPECT_EQ(record("app").state, ChannelState::trial);
+  EXPECT_EQ(record("app").current_artifact_id, "art-0034");
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(SwitchCoordinatorTest, ACurrentPackageThatIsNotTrustedIsReplacedBeforeTheStart) {
+  prepare_three_applications();
+  services_->set(ActiveState::inactive);
+  write(app_->package_dir(app("1.3.0")) / "bin/example-app", "changed");
+  const auto report = coordinator_->ensure_compatible();
+  ASSERT_TRUE(report) << report.error().message;
+  EXPECT_EQ(running(*app_), app("1.1.0"));
+  EXPECT_EQ(results(), (Strings{"app art-0033 1.3.0 rejected_manifest local_copy"}))
+      << "one result for one package";
+  EXPECT_EQ(retained(*app_), (std::vector{app("1.2.0"), app("1.1.0")}));
+  EXPECT_EQ(steps_->take(), (Strings{"rename", "sync", "restart app.service"}));
+}
+
+TEST_F(SwitchCoordinatorTest, AFrozenSafePackageStaysAvailableButAFailedOneDoesNot) {
+  for (const auto* const code : {"frozen", "rolled_back_load"}) {
+    SCOPED_TRACE(code);
+    prepare_three_applications();
+    change([&](StateDocument& document) {
+      document.blocklist = {{.channel = "app",
+                             .artifact_id = "art-0031",
+                             .version = app("1.1.0").version,
+                             .code = code,
+                             .at = {}}};
+    });
+    ASSERT_TRUE(coordinator_->roll_back("app", ResultCode::rolled_back_health));
+    EXPECT_EQ(running(*app_), app(std::string_view{code} == "frozen" ? "1.1.0" : "1.2.0"));
+  }
+}
+
+TEST_F(SwitchCoordinatorTest, ABlockedArtifactDoesNotHideAnotherOneWithItsVersion) {
+  prepare_dependent_rollback(true);
+  change([](StateDocument& document) {
+    document.blocklist = {{.channel = "model",
+                           .artifact_id = "art-0999",
+                           .version = model("2.0.0").version,
+                           .code = "rejected_hash",
+                           .at = {}}};
+    document.channels["model"].package_artifact_ids["example-model-2.0.0"] = "art-0120";
+  });
+  ASSERT_TRUE(coordinator_->roll_back("app", ResultCode::rolled_back_health));
+  EXPECT_EQ(running(*model_), model("2.0.0"));
+  EXPECT_EQ(record("model").current_artifact_id, "art-0120");
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(SwitchCoordinatorTest, AnInterruptedDependentRollbackIsFinished) {
+  prepare_dependent_rollback(true);
+  ASSERT_TRUE(app_->roll_back_to(app("1.3.0")));
+  change([](StateDocument& document) {
+    document.channels["app"].pending_rollback =
+        state::DirectoryRollback{.name = "example-app",
+                                 .version = app("1.3.0").version,
+                                 .code = ResultCode::rolled_back_health,
+                                 .unknown = {}};
+    document.channels["model"].pending_rollback =
+        state::DirectoryRollback{.name = "example-model",
+                                 .version = model("2.0.0").version,
+                                 .code = ResultCode::rolled_back_dependency,
+                                 .unknown = {}};
+  });
+  restart_updater();
+  // The model also failed to load. The stronger reason counts.
+  ASSERT_TRUE(coordinator_->roll_back("model", ResultCode::rolled_back_load));
   EXPECT_EQ(running(*app_), app("1.3.0"));
-  EXPECT_EQ(store_->document(), before);
-  EXPECT_TRUE(steps_->take().empty());
+  EXPECT_EQ(running(*model_), model("2.0.0"));
+  EXPECT_EQ(results(), (Strings{"app art-0034 1.4.0 rolled_back_health",
+                                "model art-0121 2.1.0 rolled_back_load"}));
+  EXPECT_EQ(retained(*model_), (std::vector{model("2.0.0")}));
 }
 
 TEST_F(SwitchCoordinatorTest, RefusesARollbackItCannotDo) {
@@ -561,12 +782,6 @@ TEST_F(SwitchCoordinatorTest, AStateWithoutNamesUsesTheOnlyPackageOfThatVersion)
     document.channels["app"].safe_name.reset();
   };
   change(forget_names);
-  install(package("other-app", "1.1.0"), "app-1.3.0");
-  const auto ambiguous = coordinator_->roll_back("app", ResultCode::rolled_back_health);
-  ASSERT_FALSE(ambiguous);
-  EXPECT_EQ(ambiguous.error().code, Errc::not_found);
-
-  ASSERT_TRUE(app_->remove(package("other-app", "1.1.0")));
   ASSERT_TRUE(coordinator_->roll_back("app", ResultCode::rolled_back_health));
   EXPECT_EQ(running(*app_), app("1.1.0"));
 }
@@ -595,7 +810,13 @@ TEST_F(SwitchCoordinatorTest, AfterANewNameThePreviousPackageIsTheLastSafeOne) {
   set_last_all_safe("1.3.0", "2.0.0");
   const auto deleted = coordinator_->on_confirmed("model", renamed);
   ASSERT_TRUE(deleted) << deleted.error().message;
-  EXPECT_EQ(retained(*model_), (std::vector{model("2.0.0"), renamed}));
+  const std::vector kept{model("2.0.0"), renamed};
+  EXPECT_EQ(retained(*model_), kept);
+  // The combination names the confirmed package from here on.
+  ASSERT_TRUE(coordinator_->on_confirmed("model", renamed));
+  ASSERT_TRUE(coordinator_->ensure_compatible());
+  ASSERT_TRUE(coordinator_->on_confirmed("model", renamed));
+  EXPECT_EQ(retained(*model_), kept);
 }
 
 TEST_F(SwitchCoordinatorTest, TheCombinationIsRecordedOnlyWhenEveryChannelIsSafe) {

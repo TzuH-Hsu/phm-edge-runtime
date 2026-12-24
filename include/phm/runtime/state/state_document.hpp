@@ -154,6 +154,9 @@ struct ChannelRecord {
   std::optional<DirectoryRollback> pending_rollback;
   // The application has not been restarted or told since `current` changed.
   bool restart_pending = false;
+  // The artifact ID of each installed package, by package directory name. An
+  // entry can outlive its package.
+  std::map<std::string, std::string, std::less<>> package_artifact_ids;
   // Why the application may not start with the current package; already reported.
   std::optional<ResultCode> start_refused;
 

@@ -166,7 +166,8 @@ Expected<std::optional<verify::Manifest>> read_active_manifest(
     return Unexpected{root.error()};
   }
   const auto& root_path = root.value().path;
-  const auto package = current_package(root.value().directory.get(), channel, root_path / "current");
+  const auto package =
+      current_package(root.value().directory.get(), channel, root_path / "current");
   if (!package) {
     return Unexpected{package.error()};
   }
