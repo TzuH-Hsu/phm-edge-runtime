@@ -98,6 +98,8 @@ target_compile_definitions(compatibility_disk_test PRIVATE
 
 foreach(test_name download_backoff_test download_downloader_test download_poller_test
                   download_registration_test download_staging_test)
+
+foreach(test_name probe_data_test probe_file_test health_monitor_test)
   phm_runtime_add_unit_test(${test_name}
     SOURCES unit/${test_name}.cpp
     LIBS phm_edge_runtime::phm_edge_runtime
@@ -143,3 +145,4 @@ target_include_directories(entrypoint_test PRIVATE
 target_compile_definitions(entrypoint_test PRIVATE
   PHM_TEST_LAUNCHER="$<TARGET_FILE:phm-run-application>")
 add_dependencies(entrypoint_test phm-run-application)
+
