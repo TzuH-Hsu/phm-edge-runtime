@@ -54,6 +54,24 @@ struct InferenceSkip {
   friend bool operator==(const InferenceSkip&, const InferenceSkip&) = default;
 };
 
+enum class ModelLoadResult : std::uint8_t {
+  ok,           // "ok"
+  unsupported,  // "unsupported"
+  other,        // any other text: a value this reader does not know
+};
+
+// The application's latest attempt to load a model.
+struct ModelLoadReport {
+  Version version;                           // the version `current` named at that time
+  std::optional<std::string> artifact_id{};  // of the model it tried; missing in older producers
+  ModelLoadResult result = ModelLoadResult::ok;
+  std::string result_text{};            // "result" as written
+  std::optional<std::string> reason{};  // "operator_set", "format_version", "tensor_spec", ...
+  WallTime at{};                        // when the attempt finished
+
+  friend bool operator==(const ModelLoadReport&, const ModelLoadReport&) = default;
+};
+
 enum class QueueWriteResult : std::uint8_t { ok, full, failed };
 
 // A missing element represents NaN or infinity (null in the file).
@@ -79,6 +97,7 @@ struct ProbeData {
   std::optional<std::uint64_t> consecutive_zero_outputs{};
   std::optional<QueueWriteResult> last_queue_write_result{};
   std::optional<std::uint64_t> queue_write_failures_total{};
+  std::optional<ModelLoadReport> model_load{};  // Empty when no attempt is reported.
   // Reader observations for malformed evidence, independent of the other probe fields.
   bool malformed_inference_skip = false;
   bool malformed_queue_evidence = false;

@@ -32,13 +32,15 @@ T checked(std::optional<T> result, std::string_view key) {
   return std::move(*result);
 }
 
+// `name` is the member in an error message; it defaults to `key`.
 template <typename T, typename Read>
-std::optional<T> read_optional(const Json& object, std::string_view key, Read read) {
+std::optional<T> read_optional(const Json& object, std::string_view key, Read read,
+                               std::string_view name = {}) {
   const auto* value = member(object, key);
   if (value == nullptr || value->is_null()) {
     return std::nullopt;
   }
-  return checked<T>(read(*value), key);
+  return checked<T>(read(*value), name.empty() ? key : name);
 }
 
 std::optional<bool> read_boolean(const Json& value) {
@@ -162,6 +164,39 @@ std::optional<InferenceSkip> read_skip(const Json& value) {
       .at = checked(read_optional<WallTime>(value, "at", read_json_wall_time), "at")};
 }
 
+std::optional<std::string> read_text(const Json& value) {
+  const auto* text = value.get_ptr<const std::string*>();
+  return text == nullptr ? std::nullopt : std::optional{*text};
+}
+
+ModelLoadResult to_load_result(std::string_view text) {
+  if (text == "ok") {
+    return ModelLoadResult::ok;
+  }
+  return text == "unsupported" ? ModelLoadResult::unsupported : ModelLoadResult::other;
+}
+
+template <typename T, typename Read>
+T read_required(const Json& object, std::string_view key, Read read, std::string_view name) {
+  return checked(read_optional<T>(object, key, read, name), name);
+}
+
+std::optional<ModelLoadReport> read_model_load(const Json& value) {
+  if (!value.is_object()) {
+    return std::nullopt;
+  }
+  auto text = read_required<std::string>(value, "result", read_text, "model_load.result");
+  const auto result = to_load_result(text);
+  return ModelLoadReport{
+      .version = read_required<Version>(value, "version", read_version, "model_load.version"),
+      .artifact_id = read_optional<std::string>(value, "artifact_id", read_nonempty_string,
+                                                "model_load.artifact_id"),
+      .result = result,
+      .result_text = std::move(text),
+      .reason = read_optional<std::string>(value, "reason", read_text, "model_load.reason"),
+      .at = read_required<WallTime>(value, "at", read_json_wall_time, "model_load.at")};
+}
+
 std::optional<QueueWriteResult> read_queue_result(const Json& value) {
   if (value == "ok") {
     return QueueWriteResult::ok;
@@ -256,6 +291,7 @@ ProbeData read_probe_members(const Json& value, std::int64_t version) {
       .sampling_stopped = read_optional<bool>(value, "sampling_stopped", read_boolean),
       .consecutive_zero_outputs =
           read_optional<std::uint64_t>(value, "consecutive_zero_outputs", read_count),
+      .model_load = read_optional<ModelLoadReport>(value, "model_load", read_model_load),
   };
   read_skip_evidence(value, probe);
   read_queue_evidence(value, probe);

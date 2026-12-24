@@ -142,6 +142,8 @@ class SwitchCoordinator {
   [[nodiscard]] DirectoryChannel* find(std::string_view name) const;
   [[nodiscard]] const state::ChannelRecord* record_of(std::string_view name) const;
   [[nodiscard]] Expected<PackageCombination> running_packages() const;
+  // False while a changed `current` waits for a restart or a signal.
+  [[nodiscard]] bool is_application_told() const;
 
   // False: the package was rejected and that is recorded.
   [[nodiscard]] Expected<bool> verify(Turn& turn, DirectoryChannel& channel,

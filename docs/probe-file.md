@@ -31,6 +31,7 @@ UTC with millisecond precision (`YYYY-MM-DDTHH:MM:SS.mmmZ`). Versions use
 | `model` | Object or null | Timing and output contract of the loaded model |
 | `model.window_s`, `model.stride_s` | Positive finite numbers, required inside `model` | Window and stride in seconds, including fractions |
 | `model.output_range` | Object or null | Declared bounds of the anomaly score |
+| `model_load` | Object or null | Latest finished attempt to load a model |
 | `last_reading_at` | Timestamp or null | Last sampling cycle that recorded readings with quality, including sensor errors |
 | `last_feature_at` | Timestamp or null | Last completed feature computation |
 | `last_inference_at` | Timestamp or null | Last completed inference |
@@ -109,6 +110,34 @@ baseline. Persist the accepted count in
 `health.last_observed_queue_write_failures_total` under the state lock
 with the verdict. Reset the baseline only during coordinated
 reinitialisation of both persisted counters.
+
+### Model loading
+
+Write `model_load` each time an attempt to load a model has finished, at start
+and after every reload request, and keep it until the next attempt.
+
+| Member | Type | Meaning |
+| --- | --- | --- |
+| `model_load.version` | Version, required | Version of the model that was tried |
+| `model_load.artifact_id` | Nonempty string or null | Verified identity of that model |
+| `model_load.result` | String, required | `ok`, or `unsupported` when the application cannot use the model |
+| `model_load.reason` | String or null | For `unsupported`: `operator_set`, `format_version` or `tensor_spec` |
+| `model_load.at` | Timestamp, required | Time the attempt finished |
+
+Report only a model that this application can never load as `unsupported`. One
+such report is enough to roll a model in trial back to the safe one, with the
+result `rolled_back_load`. The failed model is blocked and deleted.
+
+The report has to name the current model. Always write `artifact_id`, because
+two models can share a version. Without it, the reader uses the version when no
+other model with that version is installed or blocked. Otherwise it rolls
+nothing back and reports the unmet condition `model_load`.
+
+An unsupported model that is safe already, or that has no other safe model to
+return to, stays current with the unmet condition `model_load`. The condition
+clears when the application reports `ok`. The reader ignores an unknown
+`result` and accepts an unknown `reason`. Another malformed member makes the
+whole probe unreadable.
 
 ## Check timing and results
 

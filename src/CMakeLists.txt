@@ -15,6 +15,7 @@ add_library(phm_edge_runtime STATIC
   channel/coordinator_state.cpp
   channel/directory_channel.cpp
   channel/switch_coordinator.cpp
+  channel/model_load_watch.cpp
   channel/posix_link_ops.cpp
   channel_kind.cpp
   compat/active_input.cpp
