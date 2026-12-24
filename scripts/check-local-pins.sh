@@ -4,9 +4,9 @@
 # recipes of the Yocto release a device image is built with.
 #
 # The template's scripts/check-tool-versions.sh compares pins with upstream's
-# latest release. CMake and Ninja must instead match the openembedded-core
-# recipes on the pinned Yocto branch, a comparison the template's pin format
-# cannot express, so this script covers them.
+# latest release. CMake, Ninja and GoogleTest must instead match the
+# OpenEmbedded recipes on the pinned Yocto branch, a comparison the template's
+# pin format cannot express, so this script covers them.
 #
 # Usage: scripts/check-local-pins.sh
 #        make check-tool-versions   (runs both checks)
@@ -42,11 +42,19 @@ github_token() {
   fi
 }
 
-# Version of meta/recipes-devtools/<recipe>/ on the release branch, read from
-# the recipe file name (<recipe>_<version>.bb). An empty result is a failure.
+# Version of a recipe on the release branch, read from the recipe file name
+# (<name>_<version>.bb). <recipe> is a directory of openembedded-core's
+# meta/recipes-devtools/, or <repository>:<directory> in another OpenEmbedded
+# layer repository on the same branch. An empty result is a failure.
 recipe_version() {
-  local recipe="$1" url token body
-  url="https://api.github.com/repos/openembedded/openembedded-core/contents/meta/recipes-devtools/${recipe}?ref=${release}"
+  local recipe="$1" repository=openembedded-core directory url token body
+  if [ "${recipe#*:}" != "$recipe" ]; then
+    repository="${recipe%%:*}"
+    directory="${recipe#*:}"
+  else
+    directory="meta/recipes-devtools/${recipe}"
+  fi
+  url="https://api.github.com/repos/openembedded/${repository}/contents/${directory}?ref=${release}"
   token="$(github_token)"
   if [ -n "$token" ]; then
     body="$(curl -fsSL --max-time 90 -H @<(printf 'Authorization: Bearer %s\n' "$token") "$url")" || return 1
@@ -59,7 +67,7 @@ try:
     names = [entry['name'] for entry in json.load(sys.stdin)]
 except Exception:
     sys.exit(1)
-prefix = sys.argv[1] + '_'
+prefix = sys.argv[1].rsplit('/', 1)[-1] + '_'
 for name in names:
     if name.startswith(prefix) and name.endswith('.bb'):
         print(name[len(prefix):-3])
