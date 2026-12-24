@@ -18,8 +18,10 @@ using enum CheckPhase;
 using enum ConditionKind;
 using Kind = RecoveryAction::Kind;
 
+// NOLINTBEGIN(bugprone-throwing-static-initialization,cert-err58-cpp)
 const WallTime kFirst{std::chrono::sys_days{std::chrono::year{2026} / 1 / 1}};
 const WallTime kSecond = kFirst + 1h;
+// NOLINTEND(bugprone-throwing-static-initialization,cert-err58-cpp)
 
 RecoveryPolicy policy(std::uint32_t rollback_after_failures = 3) {
   auto created = RecoveryPolicy::create(rollback_after_failures);

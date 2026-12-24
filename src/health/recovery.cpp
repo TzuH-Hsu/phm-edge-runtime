@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <ranges>
 #include <utility>
 
 namespace phm::runtime::health {
@@ -69,8 +70,8 @@ RecoveryAction RecoveryPolicy::rollback_due(const RecoveryState& state) const {
     return {};
   }
   // max_element returns the first maximum; from the back that is the later entry.
-  const auto latest = std::max_element(
-      state.in_trial.rbegin(), state.in_trial.rend(),
+  const auto latest = std::ranges::max_element(
+      std::views::reverse(state.in_trial),
       [](const TrialChannel& a, const TrialChannel& b) { return a.switched_at < b.switched_at; });
   if (latest->failure_count < rollback_after_failures_) {
     return {};
