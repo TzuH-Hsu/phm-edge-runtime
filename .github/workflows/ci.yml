@@ -35,6 +35,13 @@ on:
   push:
     branches:
       - main
+  # Daily, on the default branch: two pull requests that each passed on their
+  # own can break main together (the ruleset does not require branches to be
+  # up to date), and a merge made with GITHUB_TOKEN starts no push run. This
+  # run finds that within a day instead of on the next pull request. A failed
+  # scheduled run notifies whoever last changed this cron line.
+  schedule:
+    - cron: "17 3 * * *"
 
 permissions:
   contents: read
