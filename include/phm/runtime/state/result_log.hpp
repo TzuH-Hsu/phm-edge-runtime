@@ -18,7 +18,8 @@ struct NewResult {
   std::string artifact_id;  // empty for a shipped version
   Version version;
   ResultCode code = ResultCode::applied;
-  // "frozen" for rolled_back, empty otherwise.
+  // "frozen" for rolled_back. "local_copy" for a rejected_manifest that only
+  // concerns the installed copy; do not block that package. Empty otherwise.
   // Explicit default supports partial aggregate initialization.
   // NOLINTNEXTLINE(readability-redundant-member-init)
   std::optional<std::string> detail{};
