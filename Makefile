@@ -14,7 +14,8 @@
 # Customize tool invocations HERE, not in .github/workflows/*.
 
 SHELL := /usr/bin/env bash
-.PHONY: help setup lint-licenses sbom lint-docs lint-docs-external lint-actions lint-secrets lint-cpp check lint configure build test-unit test-sanitize test test-one clean verify ci-pr ci-tools check-tool-versions maintenance
+PYTHON ?= python3
+.PHONY: help setup lint-licenses sbom lint-docs lint-docs-external lint-actions lint-secrets lint-cpp check-python check lint configure build test-unit test-sanitize test test-one clean verify ci-pr ci-tools check-tool-versions maintenance
 
 .DEFAULT_GOAL := help
 
@@ -44,14 +45,21 @@ lint-secrets: ## Scan for committed secrets
 	@command -v gitleaks >/dev/null 2>&1 || { echo "install: brew install gitleaks"; exit 1; }
 	gitleaks detect --no-banner
 
-check: ## Run repo self-consistency scripts (skips scripts not yet added) and the SQL column-list check
+check-python:
+	@command -v "$(PYTHON)" >/dev/null 2>&1 || { \
+		echo "Python interpreter '$(PYTHON)' not found. Set PYTHON=/path/to/python (3.11 or later)." >&2; exit 1; \
+	}
+	@"$(PYTHON)" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else \
+	    "Found Python " + sys.version.split()[0] + ". Python 3.11 or later is required. Set PYTHON=/path/to/python.")'
+
+check: check-python ## Run repo self-consistency scripts (skips scripts not yet added) and the SQL column-list check
 	@if [ -x scripts/check-skills.sh ]; then scripts/check-skills.sh; else echo "skip: scripts/check-skills.sh not present yet"; fi
 	@if [ -x scripts/check-local-md.sh ]; then scripts/check-local-md.sh; else echo "skip: scripts/check-local-md.sh not present yet"; fi
 	@if [ -x scripts/check-label-forms.sh ]; then scripts/check-label-forms.sh; else echo "skip: scripts/check-label-forms.sh not present yet"; fi
 	@if [ -x scripts/check-node-tests.sh ]; then scripts/check-node-tests.sh; else echo "skip: scripts/check-node-tests.sh not present yet"; fi
-	@if [ -f scripts/test_check_licenses.py ]; then PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -q scripts/test_check_licenses.py; else echo "skip: scripts/test_check_licenses.py not present yet"; fi
-	python3 scripts/check-sql.py src
-	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -q scripts/test_check_sql.py
+	@if [ -f scripts/test_check_licenses.py ]; then PYTHONDONTWRITEBYTECODE=1 "$(PYTHON)" -m unittest -q scripts/test_check_licenses.py; else echo "skip: scripts/test_check_licenses.py not present yet"; fi
+	"$(PYTHON)" scripts/check-sql.py src
+	PYTHONDONTWRITEBYTECODE=1 "$(PYTHON)" -m unittest -q scripts/test_check_sql.py
 
 lint: lint-docs lint-actions lint-secrets lint-cpp lint-licenses check ## L0 - aggregate all lint/consistency checks
 
@@ -192,21 +200,21 @@ SYFT_IMAGE_CATALOGERS := --select-catalogers '-binary-classifier-cataloger,-elf-
 SYFT_EXCLUDES := --exclude './build/**'
 SBOM_IMAGES ?=
 
-lint-licenses: ## Reject copyleft dependencies (GPL/AGPL/LGPL/SSPL/...)
+lint-licenses: check-python ## Reject copyleft dependencies (GPL/AGPL/LGPL/SSPL/...)
 	@command -v syft >/dev/null 2>&1 || { echo "install: brew install syft"; exit 1; }
-	set -o pipefail; $(SYFT_ENV) syft dir:. -o json -q $(SYFT_CATALOGERS) $(SYFT_EXCLUDES) | python3 scripts/check-licenses.py
+	set -o pipefail; $(SYFT_ENV) syft dir:. -o json -q $(SYFT_CATALOGERS) $(SYFT_EXCLUDES) | "$(PYTHON)" scripts/check-licenses.py
 	@set -o pipefail; for img in $(SBOM_IMAGES); do \
 		echo "image $$img"; \
-		$(SYFT_ENV) syft "$$img" -o json -q $(SYFT_IMAGE_CATALOGERS) | python3 scripts/check-licenses.py --image || exit 1; \
+		$(SYFT_ENV) syft "$$img" -o json -q $(SYFT_IMAGE_CATALOGERS) | "$(PYTHON)" scripts/check-licenses.py --image || exit 1; \
 	done
 
-sbom: ## Write SPDX SBOM + readable third-party licence list to dist/ (repo and SBOM_IMAGES)
+sbom: $(if $(strip $(SBOM_IMAGES)),check-python) ## Write SPDX SBOM + readable third-party licence list to dist/ (repo and SBOM_IMAGES)
 	@command -v syft >/dev/null 2>&1 || { echo "install: brew install syft"; exit 1; }
 	@mkdir -p dist
 	$(SYFT_ENV) syft dir:. -q $(SYFT_CATALOGERS) $(SYFT_EXCLUDES) -o spdx-json=dist/sbom.spdx.json -o template=dist/third-party-licences.txt -t scripts/licence-table.tmpl
 	@echo "wrote dist/sbom.spdx.json and dist/third-party-licences.txt"
 	@for img in $(SBOM_IMAGES); do \
-		safe=$$(printf '%s' "$$img" | tr -c 'A-Za-z0-9.-' '_')-$$(printf '%s' "$$img" | python3 -c 'import hashlib,sys;print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:8])'); \
+		safe=$$(printf '%s' "$$img" | tr -c 'A-Za-z0-9.-' '_')-$$(printf '%s' "$$img" | "$(PYTHON)" -c 'import hashlib,sys;print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:8])'); \
 		$(SYFT_ENV) syft "$$img" -q -o spdx-json="dist/sbom-image-$$safe.spdx.json" -o template="dist/third-party-licences-image-$$safe.txt" -t scripts/licence-table.tmpl || exit 1; \
 		echo "wrote dist/sbom-image-$$safe.spdx.json"; \
 	done
