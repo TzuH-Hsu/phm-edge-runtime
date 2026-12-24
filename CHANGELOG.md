@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.4.1](https://github.com/TzuH-Hsu/phm-edge-runtime/compare/v0.4.0...v0.4.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* wait on busy SQLite locks in the disk queue ([#128](https://github.com/TzuH-Hsu/phm-edge-runtime/issues/128)) ([aed1d48](https://github.com/TzuH-Hsu/phm-edge-runtime/commit/aed1d4893f2140fae54ceb5565fb1cd6cef02f38))
+
+## [0.4.0](https://github.com/TzuH-Hsu/phm-edge-runtime/compare/v0.3.1...v0.4.0) (2026-12-05)
+
+
+### Features
+
+* read disk queue status from one snapshot ([#110](https://github.com/TzuH-Hsu/phm-edge-runtime/issues/110)) ([846dc22](https://github.com/TzuH-Hsu/phm-edge-runtime/commit/846dc225e41c42678f4a0d86705e0b723c6677e3))
+
+
+### Bug Fixes
+
+* turn off the Dependabot policy auto-merge with the App token ([#124](https://github.com/TzuH-Hsu/phm-edge-runtime/issues/124)) ([54daa26](https://github.com/TzuH-Hsu/phm-edge-runtime/commit/54daa269544a571dd70829f21ae0ed1b18252da9))
+
+## [0.3.1](https://github.com/TzuH-Hsu/phm-edge-runtime/compare/v0.3.0...v0.3.1) (2026-11-16)
+
+
+### Bug Fixes
+
+* pin clang-format and clang-tidy to LLVM 22 and satisfy its checks ([#103](https://github.com/TzuH-Hsu/phm-edge-runtime/issues/103)) ([30f977e](https://github.com/TzuH-Hsu/phm-edge-runtime/commit/30f977e9f03e21e95030bffc063a6fe02e1b98bf))
+
 ## [0.3.0](https://github.com/TzuH-Hsu/phm-edge-runtime/compare/v0.2.7...v0.3.0) (2026-11-02)
 
 
