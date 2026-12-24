@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "phm/runtime/service/entrypoint.hpp"
+
 #include <gtest/gtest.h>
 
 #include <csignal>
@@ -12,7 +14,6 @@
 #include <utility>
 
 #include "phm/runtime/channel/directory_channel.hpp"
-#include "phm/runtime/service/entrypoint.hpp"
 #include "posix/run_command.hpp"
 #include "support/invalid_entrypoints.hpp"
 

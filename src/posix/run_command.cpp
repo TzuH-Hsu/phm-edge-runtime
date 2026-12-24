@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "posix/run_command.hpp"
+
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
-#include "posix/run_command.hpp"
 
 #ifdef __APPLE__
 #include <crt_externs.h>
