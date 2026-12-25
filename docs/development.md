@@ -154,3 +154,8 @@ none of its versions pass the trust gate.
 The signature tests generate their own trust roots, signers, CRLs and detached
 signatures using the OpenSSL 3 CLI. To select a specific executable, configure
 with `-D PHM_OPENSSL_PROGRAM=/path/to/openssl`.
+
+## Health checks
+
+The [health probe file contract](probe-file.md) defines the application snapshot
+and the evidence used by health checks.

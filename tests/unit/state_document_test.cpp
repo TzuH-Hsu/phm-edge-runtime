@@ -80,12 +80,42 @@ TEST(StateDocument, KnownHealthFieldsTakePrecedence) {
   document.health.healthy = true;
   document.health.unmet = {"queue_writes"};
   document.health.recovery_attempts = 2;
+  document.health.last_observed_queue_write_failures_total = 0;
   const auto expected = document;
-  document.health.unknown = {{"healthy", "false"}, {"recovery_attempts", "9"}, {"unmet", "[]"}};
+  document.health.unknown = {{"healthy", "false"},
+                             {"recovery_attempts", "9"},
+                             {"unmet", "[]"},
+                             {"last_observed_queue_write_failures_total", "7"}};
 
   const auto decoded = decode_state_document(encode_state_document(document));
   ASSERT_TRUE(decoded) << decoded.error().message;
   EXPECT_EQ(decoded.value(), expected);
+}
+
+TEST(StateDocument, QueueWriteFailureBaselineCanBeAbsentOrNull) {
+  for (const auto* input : {
+           R"({"format_version":1,"revision":1,"channels":{},"health":{}})",
+           R"({"format_version":1,"revision":1,"channels":{},"health":{
+                 "last_observed_queue_write_failures_total":null}})",
+       }) {
+    SCOPED_TRACE(input);
+    const auto decoded = decode_state_document(input);
+    ASSERT_TRUE(decoded) << decoded.error().message;
+    EXPECT_EQ(decoded.value().health.last_observed_queue_write_failures_total, std::nullopt);
+    EXPECT_TRUE(decoded.value().health.unknown.empty());
+  }
+}
+
+TEST(StateDocument, RejectsMalformedQueueWriteFailureBaseline) {
+  for (const auto* total : {"-1", "1.0", "18446744073709551616", R"("1")", "true"}) {
+    SCOPED_TRACE(total);
+    const auto decoded = decode_state_document(
+        std::string{R"({"format_version":1,"revision":1,"channels":{},"health":{
+                         "last_observed_queue_write_failures_total":)"} +
+        total + "}}");
+    ASSERT_FALSE(decoded);
+    EXPECT_EQ(decoded.error().code, Errc::parse_failed);
+  }
 }
 
 TEST(StateDocument, RoundTripsAbsentCompleteAndPartialImageMarkers) {

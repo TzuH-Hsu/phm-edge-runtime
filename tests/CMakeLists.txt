@@ -107,6 +107,16 @@ foreach(test_name download_backoff_test download_downloader_test download_poller
     PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
 
+foreach(test_name model_load_report_test probe_data_test probe_file_test health_monitor_test)
+  phm_runtime_add_unit_test(${test_name}
+    SOURCES unit/${test_name}.cpp
+    LIBS phm_edge_runtime::phm_edge_runtime
+  )
+  target_include_directories(${test_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_definitions(${test_name} PRIVATE
+    PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+endforeach()
+
 find_package(OpenSSL 3.0 REQUIRED COMPONENTS SSL)
 set(download_tls_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures/download_tls")
 add_test(NAME download_tls
@@ -127,13 +137,15 @@ phm_runtime_add_unit_test(directory_channel_test
   LIBS phm_edge_runtime::phm_edge_runtime
 )
 
-phm_runtime_add_unit_test(switch_coordinator_test
-  SOURCES unit/switch_coordinator_test.cpp
-  LIBS phm_edge_runtime::phm_edge_runtime
-)
-target_compile_definitions(switch_coordinator_test PRIVATE
-  PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-target_include_directories(switch_coordinator_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+foreach(test_name switch_coordinator_test model_load_watch_test)
+  phm_runtime_add_unit_test(${test_name}
+    SOURCES unit/${test_name}.cpp
+    LIBS phm_edge_runtime::phm_edge_runtime
+  )
+  target_compile_definitions(${test_name} PRIVATE
+    PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+  target_include_directories(${test_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+endforeach()
 
 phm_runtime_add_unit_test(service_manager_test
   SOURCES unit/service_manager_test.cpp
@@ -151,3 +163,4 @@ target_include_directories(entrypoint_test PRIVATE
 target_compile_definitions(entrypoint_test PRIVATE
   PHM_TEST_LAUNCHER="$<TARGET_FILE:phm-run-application>")
 add_dependencies(entrypoint_test phm-run-application)
+

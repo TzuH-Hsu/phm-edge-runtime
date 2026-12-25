@@ -109,6 +109,8 @@ class SwitchCoordinator {
   // package is left to return to, the application is stopped. Without an
   // artifact ID there is nothing to block, and the package stays until the next
   // confirmation.
+  // rolled_back_load only accepts a package that was safe before. Without one,
+  // the current package stays and the result is not_found.
   // invalid_argument: `reason` is not rolled_back_health, rolled_back_boot,
   // rolled_back_manual or rolled_back_load. not_found: the current package is
   // the safe one, or nothing is installed.
@@ -142,6 +144,8 @@ class SwitchCoordinator {
   [[nodiscard]] DirectoryChannel* find(std::string_view name) const;
   [[nodiscard]] const state::ChannelRecord* record_of(std::string_view name) const;
   [[nodiscard]] Expected<PackageCombination> running_packages() const;
+  // False while a changed `current` waits for a restart or a signal.
+  [[nodiscard]] bool is_application_told() const;
 
   // False: the package was rejected and that is recorded.
   [[nodiscard]] Expected<bool> verify(Turn& turn, DirectoryChannel& channel,
@@ -156,9 +160,11 @@ class SwitchCoordinator {
                                                    const PackageRef& package);
 
   // The package to return to, without `excluded`: the safe one, the one of the
-  // last safe combination, then the others from the highest version.
+  // last safe combination, then the others from the highest version. After a
+  // load failure, only the first two.
   [[nodiscard]] Expected<std::optional<PackageRef>> choose(Turn& turn, DirectoryChannel& channel,
-                                                           const PackageRef& excluded);
+                                                           const PackageRef& excluded,
+                                                           ResultCode reason);
   [[nodiscard]] Expected<std::vector<PackageRef>> safe_packages(
       const DirectoryChannel& channel) const;
   [[nodiscard]] Expected<PackageCombination> last_safe_combination(

@@ -51,10 +51,7 @@ Expected<CoordinatorReport> SwitchCoordinator::complete_switch(std::string_view 
                                                   staged.directory_name());
   }
   // A restart that another channel still waits for is not replaced by a signal.
-  const bool signal_is_enough =
-      directory->kind() == ChannelKind::model &&
-      std::ranges::none_of(dependencies_.store.get().document().channels | std::views::values,
-                           &ChannelRecord::restart_pending);
+  const bool signal_is_enough = directory->kind() == ChannelKind::model && is_application_told();
   Turn turn;
   const auto running = directory->running_package();
   if (!running) {
@@ -90,6 +87,7 @@ Expected<CoordinatorReport> SwitchCoordinator::roll_back(std::string_view channe
     return make_error(Errc::invalid_argument,
                       "not a rollback reason: " + std::string{to_string(reason)});
   }
+  const bool was_told = is_application_told();
   Turn turn;
   if (const auto begun = record->pending_rollback
                              ? replace_dependency_reason(directory->name(), reason)
@@ -100,7 +98,13 @@ Expected<CoordinatorReport> SwitchCoordinator::roll_back(std::string_view channe
   if (const auto finished = finish_rollbacks(turn); !finished) {
     return Unexpected{finished.error()};
   }
-  return settle(std::move(turn), channel, false);
+  // The application reported the load failure, so it runs and can take the signal.
+  const bool signal_is_enough =
+      reason == ResultCode::rolled_back_load && directory->kind() == ChannelKind::model &&
+      was_told && std::ranges::all_of(turn.report.moves, [&](const ChannelMove& move) {
+        return move.channel == channel;
+      });
+  return settle(std::move(turn), channel, signal_is_enough);
 }
 
 Expected<CoordinatorReport> SwitchCoordinator::ensure_compatible() {
@@ -174,6 +178,11 @@ const ChannelRecord* SwitchCoordinator::record_of(std::string_view name) const {
   const auto& channels = dependencies_.store.get().document().channels;
   const auto found = channels.find(name);
   return found == channels.end() ? nullptr : &found->second;
+}
+
+bool SwitchCoordinator::is_application_told() const {
+  return std::ranges::none_of(dependencies_.store.get().document().channels | std::views::values,
+                              &ChannelRecord::restart_pending);
 }
 
 Expected<PackageCombination> SwitchCoordinator::running_packages() const {
@@ -300,17 +309,22 @@ Expected<std::vector<PackageRef>> SwitchCoordinator::safe_packages(
 }
 
 Expected<std::optional<PackageRef>> SwitchCoordinator::choose(Turn& turn, DirectoryChannel& channel,
-                                                              const PackageRef& excluded) {
+                                                              const PackageRef& excluded,
+                                                              ResultCode reason) {
   auto candidates = safe_packages(channel);
   const auto retained = channel.retained_packages();
   if (!candidates || !retained) {
     return Unexpected{!candidates ? candidates.error() : retained.error()};
   }
   const auto& document = dependencies_.store.get().document();
-  std::ranges::copy_if(retained.value(), std::back_inserter(candidates.value()),
-                       [&](const PackageRef& package) {
-                         return block_of(document, channel.name(), package) == Block::none;
-                       });
+  // The application still runs after a load failure, so a model that was never
+  // confirmed is no improvement.
+  if (reason != ResultCode::rolled_back_load) {
+    std::ranges::copy_if(retained.value(), std::back_inserter(candidates.value()),
+                         [&](const PackageRef& package) {
+                           return block_of(document, channel.name(), package) == Block::none;
+                         });
+  }
   for (const auto& package : candidates.value()) {
     // A package that cannot be read now is not an alternative.
     if (const auto verified =
@@ -544,9 +558,7 @@ Expected<CoordinatorReport> SwitchCoordinator::release(CoordinatorReport report,
 Expected<Done> SwitchCoordinator::run_application(bool signal_is_enough) const {
   auto& services = dependencies_.services.get();
   const auto& unit = settings_.application_unit;
-  const bool changed =
-      std::ranges::any_of(dependencies_.store.get().document().channels | std::views::values,
-                          &ChannelRecord::restart_pending);
+  const bool changed = !is_application_told();
   if (changed && !signal_is_enough) {
     return services.restart(unit);
   }

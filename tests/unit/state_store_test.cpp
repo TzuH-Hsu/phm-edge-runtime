@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <phm/runtime/config/settings.hpp>
@@ -262,7 +263,7 @@ TEST_F(StateStoreTest, UpdateReadsNewRevisionAndKeepsUnknownMembers) {
 
 // GoogleTest assertion macros inflate the measured complexity.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-TEST_F(StateStoreTest, HealthUpdatePreservesUnknownMembersAcrossReopen) {
+TEST_F(StateStoreTest, HealthUpdatePreservesBaselineAndUnknownMembersAcrossReopen) {
   auto store_options = options();
   store_options.channels.clear();
   for (const int format : {1, 3}) {
@@ -289,9 +290,10 @@ TEST_F(StateStoreTest, HealthUpdatePreservesUnknownMembersAcrossReopen) {
     EXPECT_EQ(document.format_version, format);
     EXPECT_EQ(document.revision, 2U);
     EXPECT_EQ(document.health.recovery_attempts, 1U);
+    EXPECT_EQ(document.health.last_observed_queue_write_failures_total,
+              std::numeric_limits<std::uint64_t>::max());
     const UnknownMembers expected{
         {"future_health", R"({"evidence":[true,null,{"count":18446744073709551615}]})"},
-        {"last_observed_queue_write_failures_total", "18446744073709551615"},
     };
     EXPECT_EQ(document.health.unknown, expected);
   }
@@ -351,6 +353,92 @@ TEST_F(StateStoreTest, RetrySyncsTheDirectoryWhenTheChangeIsAlreadyVisible) {
   ASSERT_TRUE(retry);
   EXPECT_EQ(retry.value().revision, 42U);
   EXPECT_EQ(file_text(options().state_file), renamed);
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(StateStoreTest, TracksVisibleCandidateUntilParentSyncSucceeds) {
+  write_text(options().state_file, fixture("state/state_v1.json"));
+  auto ops = std::make_unique<InterruptedWrite>(WriteStep::before_sync_directory);
+  auto* interruption = ops.get();
+  const auto store = StateStore::open(options(), clock(), std::move(ops));
+  ASSERT_TRUE(store);
+
+  std::optional<StateDocument> candidate;
+  interruption->arm();
+  const auto failed = store.value()->update(count_model_failure, candidate);
+  ASSERT_FALSE(failed);
+  EXPECT_EQ(failed.error().code, Errc::io_failed);
+  ASSERT_TRUE(candidate);
+  const auto renamed = decode_state_document(file_text(options().state_file));
+  ASSERT_TRUE(renamed);
+  EXPECT_EQ(candidate, std::optional{renamed.value()});
+
+  const auto already_applied = [](const StateDocument& current) {
+    ADD_FAILURE() << "a retry must not invoke the change again";
+    return current;
+  };
+  interruption->arm();
+  const auto retry_failed = store.value()->update(already_applied, candidate);
+  ASSERT_FALSE(retry_failed);
+  EXPECT_EQ(retry_failed.error().code, Errc::io_failed);
+  EXPECT_EQ(candidate, renamed.value());
+
+  const auto retried = store.value()->update(already_applied, candidate);
+  ASSERT_TRUE(retried);
+  EXPECT_EQ(retried.value(), renamed.value());
+  EXPECT_FALSE(candidate);
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(StateStoreTest, RetryRejectsCandidateSupersededByAnotherWriter) {
+  write_text(options().state_file, fixture("state/state_v1.json"));
+  auto ops = std::make_unique<InterruptedWrite>(WriteStep::before_sync_directory);
+  auto* interruption = ops.get();
+  const auto store = StateStore::open(options(), clock(), std::move(ops));
+  const auto other = StateStore::open(options(), clock());
+  ASSERT_TRUE(store);
+  ASSERT_TRUE(other);
+
+  std::optional<StateDocument> candidate;
+  interruption->arm();
+  ASSERT_FALSE(store.value()->update(count_model_failure, candidate));
+  ASSERT_TRUE(candidate);
+  const auto updated = other.value()->update(count_model_failure);
+  ASSERT_TRUE(updated);
+
+  const auto retried = store.value()->update(count_model_failure, candidate);
+  ASSERT_FALSE(retried);
+  EXPECT_EQ(retried.error().code, Errc::busy);
+  EXPECT_FALSE(candidate);
+  EXPECT_EQ(store.value()->document(), updated.value());
+}
+
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_F(StateStoreTest, RetryAfterPreRenameFailureReadsTheLatestRevision) {
+  write_text(options().state_file, fixture("state/state_v1.json"));
+  auto ops = std::make_unique<InterruptedWrite>(WriteStep::sync_file);
+  auto* interruption = ops.get();
+  const auto store = StateStore::open(options(), clock(), std::move(ops));
+  const auto other = StateStore::open(options(), clock());
+  ASSERT_TRUE(store);
+  ASSERT_TRUE(other);
+
+  std::optional<StateDocument> candidate;
+  interruption->arm();
+  ASSERT_FALSE(store.value()->update(count_model_failure, candidate));
+  EXPECT_FALSE(candidate);
+
+  const auto updated = other.value()->update(count_model_failure);
+  ASSERT_TRUE(updated);
+  const auto retried = store.value()->update(count_model_failure, candidate);
+  ASSERT_TRUE(retried);
+  EXPECT_FALSE(candidate);
+  EXPECT_EQ(retried.value().revision, updated.value().revision + 1);
+  EXPECT_EQ(retried.value().channels.at("model").failure_count,
+            updated.value().channels.at("model").failure_count + 1);
 }
 
 // GoogleTest assertion macros inflate the measured complexity.

@@ -78,9 +78,12 @@ Expected<Done> SwitchCoordinator::begin_rollback(Turn& turn, DirectoryChannel& c
   if (!from || is_safe(with_running(*record_of(channel.name()), *from))) {
     return make_error(Errc::not_found, "channel " + channel.name() + " has no other safe package");
   }
-  const auto target = choose(turn, channel, *from);
+  const auto target = choose(turn, channel, *from, reason);
   if (!target) {
     return Unexpected{target.error()};
+  }
+  if (!target.value() && reason == ResultCode::rolled_back_load) {
+    return make_error(Errc::not_found, "channel " + channel.name() + " has no usable safe package");
   }
   if (!target.value()) {
     return record_failure(channel, reason);
@@ -171,8 +174,9 @@ Expected<Done> SwitchCoordinator::finish_rollback(Turn& turn, DirectoryChannel& 
   }
   if (!to) {
     // settle() keeps a package that failed from running.
-    return is_rollback_reason(code) ? record_failure(channel, code)
-                                    : forget_rollback(channel.name());
+    return is_rollback_reason(code) && code != ResultCode::rolled_back_load
+               ? record_failure(channel, code)
+               : forget_rollback(channel.name());
   }
   return commit_rollback(turn, channel,
                          {.channel = channel.name(), .from = from, .to = *to, .code = code});
@@ -193,7 +197,7 @@ Expected<std::optional<PackageRef>> SwitchCoordinator::select_target(Turn& turn,
     if (selected.value()) {
       break;
     }
-    auto other = choose(turn, channel, from);
+    auto other = choose(turn, channel, from, code);
     if (!other) {
       return other;
     }
