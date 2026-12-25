@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+# The checks of ../.clang-tidy, all of them, with a smaller search budget for
+# the static analyzer (clang-analyzer-*): 100000 nodes per function instead of
+# the default 225000.
+#
+# Each GoogleTest assertion doubles the paths through a test, so the analyzer
+# uses up its budget in most tests, however large it is. At the default, the
+# test files took three quarters of the clang-tidy time. Measured with 62 null
+# dereferences planted in seven test files that the default budget finds:
+# 100000 finds all 62 in half the time, 50000 finds 60 of them. Measure again
+# like that before going lower.
+---
+InheritParentConfig: true
+ExtraArgs: [-Xclang, -analyzer-config, -Xclang, max-nodes=100000]
+...
