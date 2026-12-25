@@ -33,6 +33,7 @@ else()
 endif()
 find_package(Threads REQUIRED)
 find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
+find_package(CURL REQUIRED)
 
 include(Dependencies)
 add_subdirectory(src)

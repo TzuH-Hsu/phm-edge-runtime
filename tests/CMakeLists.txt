@@ -86,3 +86,29 @@ foreach(test_name manifest_parse_test manifest_checks_test)
   target_compile_definitions(${test_name} PRIVATE
     PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
+
+foreach(test_name download_backoff_test download_downloader_test download_poller_test
+                  download_registration_test download_staging_test)
+  phm_runtime_add_unit_test(${test_name}
+    SOURCES unit/${test_name}.cpp
+    LIBS phm_edge_runtime::phm_edge_runtime
+  )
+  target_include_directories(${test_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_definitions(${test_name} PRIVATE
+    PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+endforeach()
+
+find_package(OpenSSL 3.0 REQUIRED COMPONENTS SSL)
+set(download_tls_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures/download_tls")
+add_test(NAME download_tls
+  COMMAND "${CMAKE_COMMAND}" -E env "OPENSSL=${PHM_OPENSSL_PROGRAM}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/download/tls/generate.sh" "${download_tls_dir}")
+set_tests_properties(download_tls PROPERTIES FIXTURES_SETUP download_tls)
+
+add_executable(download_transport_test unit/download_transport_test.cpp)
+target_link_libraries(download_transport_test PRIVATE
+  phm_edge_runtime::phm_edge_runtime OpenSSL::SSL GTest::gtest_main)
+target_compile_definitions(download_transport_test PRIVATE PHM_TEST_DOWNLOAD_TLS_DIR="${download_tls_dir}")
+phm_runtime_set_warnings(download_transport_test)
+gtest_discover_tests(download_transport_test DISCOVERY_MODE PRE_TEST
+  PROPERTIES FIXTURES_REQUIRED download_tls)

@@ -15,7 +15,7 @@
 
 SHELL := /usr/bin/env bash
 PYTHON ?= python3
-.PHONY: help setup lint-licenses sbom lint-docs lint-docs-external lint-actions lint-secrets lint-cpp check-python check lint configure build test-unit test-sanitize test test-one clean verify ci-pr ci-tools check-tool-versions maintenance
+.PHONY: help setup lint-licenses sbom lint-docs lint-docs-external lint-actions lint-secrets lint-cpp check-python check lint configure build test-unit test-sanitize test test-one clean verify ci-pr ci-result ci-tools check-tool-versions maintenance
 
 .DEFAULT_GOAL := help
 
@@ -57,6 +57,7 @@ check: check-python ## Run repo self-consistency scripts (skips scripts not yet 
 	@if [ -x scripts/check-local-md.sh ]; then scripts/check-local-md.sh; else echo "skip: scripts/check-local-md.sh not present yet"; fi
 	@if [ -x scripts/check-label-forms.sh ]; then scripts/check-label-forms.sh; else echo "skip: scripts/check-label-forms.sh not present yet"; fi
 	@if [ -x scripts/check-node-tests.sh ]; then scripts/check-node-tests.sh; else echo "skip: scripts/check-node-tests.sh not present yet"; fi
+	scripts/check-ci-result.sh
 	@if [ -f scripts/test_check_licenses.py ]; then PYTHONDONTWRITEBYTECODE=1 "$(PYTHON)" -m unittest -q scripts/test_check_licenses.py; else echo "skip: scripts/test_check_licenses.py not present yet"; fi
 	"$(PYTHON)" scripts/check-sql.py src
 	PYTHONDONTWRITEBYTECODE=1 "$(PYTHON)" -m unittest -q scripts/test_check_sql.py
@@ -73,6 +74,9 @@ lint: lint-docs lint-actions lint-secrets lint-cpp lint-licenses check ## L0 - a
 LLVM_VERSION := 22
 CLANG_FORMAT ?= $(firstword $(shell command -v clang-format-$(LLVM_VERSION) clang-format 2>/dev/null))
 CLANG_TIDY ?= $(firstword $(shell command -v clang-tidy-$(LLVM_VERSION) clang-tidy 2>/dev/null))
+# clang-tidy checks one translation unit per process, so run one per CPU.
+# Serially it alone reached the time limit of the CI job.
+TIDY_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 CXX_SOURCES = git ls-files -z -- '*.cpp' '*.hpp'
 CXX_TRANSLATION_UNITS = git ls-files -z -- '*.cpp'
 
@@ -123,8 +127,10 @@ clean: ## Remove the build trees (build/ only)
 
 # clang-tidy ignores a .clang-tidy it cannot parse (for example a key its
 # release does not know) and still exits 0, so lint-cpp fails on any message
-# from --dump-config first. The header filter is anchored to this checkout, so
-# headers under build/ (downloaded test dependencies) are never checked.
+# from --dump-config first, for src/ and for tests/, which has a .clang-tidy of
+# its own. (--dump-config wants a path, not an existing file.) The header filter
+# is anchored to this checkout, so headers under build/ (downloaded test
+# dependencies) are never checked.
 lint-cpp: configure ## Check C++ formatting (clang-format) and static analysis (clang-tidy)
 	@test -n "$(CLANG_FORMAT)" || { echo 'install: brew install llvm, then put "$$(brew --prefix llvm)/bin" on PATH'; exit 1; }
 	@test -n "$(CLANG_TIDY)" || { echo 'install: brew install llvm, then put "$$(brew --prefix llvm)/bin" on PATH'; exit 1; }
@@ -136,23 +142,31 @@ lint-cpp: configure ## Check C++ formatting (clang-format) and static analysis (
 	  fi; \
 	done
 	$(CXX_SOURCES) | xargs -0 -r $(CLANG_FORMAT) --dry-run --Werror
-	@err="$$($(CLANG_TIDY) --dump-config 2>&1 >/dev/null)"; \
-	if [ -n "$$err" ]; then echo "$$err" >&2; echo "clang-tidy cannot read .clang-tidy" >&2; exit 1; fi
-	$(CXX_TRANSLATION_UNITS) | xargs -0 -r $(CLANG_TIDY) -p build/dev --quiet --header-filter='^$(CURDIR)/(include|src|tests)/'
+	@for dir in src tests; do \
+	  err="$$($(CLANG_TIDY) --dump-config $$dir/any.cpp -- 2>&1 >/dev/null)"; \
+	  if [ -n "$$err" ]; then echo "$$err" >&2; echo "clang-tidy cannot read the .clang-tidy for $$dir/" >&2; exit 1; fi; \
+	done
+	set -o pipefail; $(CXX_TRANSLATION_UNITS) | xargs -0 -r -n 1 -P $(TIDY_JOBS) $(CLANG_TIDY) -p build/dev --quiet --header-filter='^$(CURDIR)/(include|src|tests)/'
 
 verify: lint test ## L0+L1 - canonical local pre-PR gate
 
-ci-pr: verify ## Alias of verify; what ci.yml runs
+ci-pr: verify ## Alias of verify; ci.yml runs its halves, lint and test, side by side
 
-# The tools ci.yml installs before `make ci-pr`; maintenance.yml passes its own
+# The verdict of the required `ci` check over the two halves. ci.yml passes
+# GitHub's combined result of its jobs in CHECKS_RESULT; everything but `success`
+# (failure, cancelled, skipped, nothing at all) fails.
+ci-result: ## CI only - fail unless CHECKS_RESULT is "success"
+	@if [ "$$CHECKS_RESULT" != success ]; then echo "The checks did not succeed (result: '$$CHECKS_RESULT')" >&2; exit 1; fi
+
+# The tools ci.yml installs before each half; maintenance.yml passes its own
 # TOOLS. Kit tools go to the template's scripts/install-ci-tools.sh; the tools
 # this repository adds (EXTRA_CI_TOOLS, pinned in scripts/tool-pins.extra and
 # scripts/tool-pins.yocto) go to scripts/install-extra-tools.sh, so the kit
 # script stays identical to upstream. The C++ compiler, clang-format and
 # clang-tidy come with the runner image; lint-cpp checks the LLVM release
-# against LLVM_VERSION.
-CI_TOOLS := markdownlint-cli2 yamllint actionlint gitleaks lychee syft cmake ninja
-EXTRA_CI_TOOLS := syft cmake ninja
+# against LLVM_VERSION. libcurl is a library: the image has no headers for it.
+CI_TOOLS := markdownlint-cli2 yamllint actionlint gitleaks lychee syft cmake ninja libcurl
+EXTRA_CI_TOOLS := syft cmake ninja libcurl
 TOOLS ?= $(CI_TOOLS)
 
 ci-tools: ## Install pinned CI tools (CI only) - default CI_TOOLS, or TOOLS="lychee"

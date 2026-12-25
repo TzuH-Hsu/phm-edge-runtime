@@ -8,7 +8,9 @@
 #   scripts/tool-pins.extra   syft (watched by scripts/check-tool-versions.sh)
 #   scripts/tool-pins.yocto   cmake, ninja (watched by scripts/check-local-pins.sh)
 # so each pin has one home and is watched for drift. This script installs the
-# tools named on its command line at the versions pinned there.
+# tools named on its command line at the versions pinned there. One exception is
+# a library, not a tool: libcurl, whose headers the build needs, comes from the
+# runner's Ubuntu release (apt verifies it), like the compiler, so it has no pin.
 #
 # Usage: scripts/install-extra-tools.sh <tool> [<tool>...]
 #        make ci-tools   (installs the kit tools and these)
@@ -17,7 +19,7 @@
 # release's checksum file), cmake (release tarball, sha256 verified, installed
 # as a tree with its binaries linked into INSTALL_DIR), ninja (release zip,
 # sha256 pinned in scripts/tool-pins.yocto because upstream publishes no
-# checksum file).
+# checksum file), libcurl (Ubuntu package libcurl4-openssl-dev).
 #
 # INSTALL_DIR (default /usr/local/bin) can point at a throwaway prefix for
 # testing. sudo is used only when the target is not writable by the caller.
@@ -28,7 +30,7 @@ set -euo pipefail
 INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"
 PINS_FILE="${PINS_FILE:-scripts/tool-pins.extra}"
 YOCTO_PINS_FILE="${YOCTO_PINS_FILE:-scripts/tool-pins.yocto}"
-KNOWN_TOOLS="cmake, ninja, syft"
+KNOWN_TOOLS="cmake, libcurl, ninja, syft"
 
 if [ "$#" -eq 0 ]; then
   echo "usage: $0 <tool> [<tool>...]  (known: ${KNOWN_TOOLS})" >&2
@@ -37,7 +39,7 @@ fi
 
 for tool in "$@"; do
   case "$tool" in
-    cmake | ninja | syft) ;;
+    cmake | libcurl | ninja | syft) ;;
     *)
       echo "::error::unknown tool '$tool' (known: ${KNOWN_TOOLS})" >&2
       exit 1
@@ -146,6 +148,19 @@ install_ninja() {
   place_binary extract-ninja/ninja ninja
 }
 
+# A package from the runner's Ubuntu release, unless the image carries it: the
+# version is the release's, as for the compiler.
+install_apt_package() {
+  local package="$1" status sudo_cmd=""
+  status="$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null || true)"
+  if [ "$status" != "install ok installed" ]; then
+    [ "$(id -u)" -eq 0 ] || sudo_cmd="sudo"
+    $sudo_cmd apt-get update -qq
+    $sudo_cmd apt-get install -y -qq --no-install-recommends "$package"
+  fi
+  echo "installed ${package} $(dpkg-query -W -f='${Version}' "$package")"
+}
+
 absolute() { printf '%s/%s' "$(cd "$(dirname "$1")" && pwd)" "$(basename "$1")"; }
 PINS_FILE="$(absolute "$PINS_FILE")"
 YOCTO_PINS_FILE="$(absolute "$YOCTO_PINS_FILE")"
@@ -154,6 +169,10 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 
 for tool in "$@"; do
+  if [ "$tool" = libcurl ]; then
+    install_apt_package libcurl4-openssl-dev
+    continue
+  fi
   version="$(pinned_version "$tool")"
   case "$tool" in
     syft)
