@@ -1,0 +1,24 @@
+{
+  "format_version": 1,
+  "written_at": "2026-01-01T00:10:00.000Z",
+  "clock_synced": true,
+  "sampling_active": true,
+  "sampling_started": true,
+  "sampling_stopped": false,
+  "inference_suspended": false,
+  "running": {
+    "application_version": "1.4.0",
+    "model_version": null,
+    "model_artifact_id": null
+  },
+  "model": null,
+  "last_reading_at": "2026-01-01T00:09:59.500Z",
+  "last_feature_at": null,
+  "last_inference_at": null,
+  "recent_outputs": [],
+  "consecutive_zero_outputs": null,
+  "last_queue_write_result": "ok",
+  "queue_write_failures_total": 0,
+  "last_queue_write_failure_at": null,
+  "last_binding_switch_at": null
+}

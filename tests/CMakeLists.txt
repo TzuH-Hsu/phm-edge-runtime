@@ -107,6 +107,16 @@ foreach(test_name download_backoff_test download_downloader_test download_poller
     PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
 
+foreach(test_name probe_data_test probe_file_test probe_file_backlog_test health_monitor_test)
+  phm_runtime_add_unit_test(${test_name}
+    SOURCES unit/${test_name}.cpp
+    LIBS phm_edge_runtime::phm_edge_runtime
+  )
+  target_include_directories(${test_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_definitions(${test_name} PRIVATE
+    PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+endforeach()
+
 find_package(OpenSSL 3.0 REQUIRED COMPONENTS SSL)
 set(download_tls_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures/download_tls")
 add_test(NAME download_tls
@@ -143,3 +153,9 @@ target_include_directories(entrypoint_test PRIVATE
 target_compile_definitions(entrypoint_test PRIVATE
   PHM_TEST_LAUNCHER="$<TARGET_FILE:phm-run-application>")
 add_dependencies(entrypoint_test phm-run-application)
+
+phm_runtime_add_unit_test(backlog_gate_test
+  SOURCES unit/backlog_gate_test.cpp
+  LIBS phm_edge_runtime::phm_edge_runtime
+)
+target_include_directories(backlog_gate_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

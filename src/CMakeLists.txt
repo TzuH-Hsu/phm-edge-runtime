@@ -27,6 +27,10 @@ add_library(phm_edge_runtime STATIC
   download/terminal.cpp
   download/transfer.cpp
   error.cpp
+  health/health_monitor.cpp
+  health/probe_data.cpp
+  health/probe_file.cpp
+  health/wall_time_json.cpp
   package_ref.cpp
   posix/run_command.cpp
   result_code.cpp
@@ -37,6 +41,7 @@ add_library(phm_edge_runtime STATIC
   state/resume.cpp
   state/state_document.cpp
   state/state_store.cpp
+  update/backlog_gate.cpp
   update/command_source.cpp
   update/service_notifier.cpp
   update/source_json.cpp

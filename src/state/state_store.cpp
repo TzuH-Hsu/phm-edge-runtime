@@ -93,8 +93,8 @@ Expected<Done> sync_parent(FileOps& ops, const std::filesystem::path& path) {
   return ops.fsync_directory(parent.empty() ? std::filesystem::path{"."} : parent);
 }
 
-Expected<Done> write_document(FileOps& ops, const std::filesystem::path& path,
-                              std::string_view content) {
+Expected<Done> replace_document(FileOps& ops, const std::filesystem::path& path,
+                                std::string_view content) {
   const auto temp = companion_path(path, ".tmp");
   if (auto result = ops.write_file(temp, content); !result) {
     return result;
@@ -102,14 +102,12 @@ Expected<Done> write_document(FileOps& ops, const std::filesystem::path& path,
   if (auto result = ops.fsync_file(temp); !result) {
     return result;
   }
-  if (auto result = ops.rename_file(temp, path); !result) {
-    return result;
-  }
-  return sync_parent(ops, path);
+  return ops.rename_file(temp, path);
 }
 
 Expected<StateDocument> commit(FileOps& ops, const std::filesystem::path& path, const Clock& clock,
-                               std::uint64_t revision, StateDocument next) {
+                               std::uint64_t revision, StateDocument next,
+                               std::optional<StateDocument>& visible_candidate) {
   if (revision == std::numeric_limits<std::uint64_t>::max()) {
     return make_error(Errc::io_failed, "state file revision cannot be incremented");
   }
@@ -120,10 +118,16 @@ Expected<StateDocument> commit(FileOps& ops, const std::filesystem::path& path, 
   if (!persisted) {
     return make_error(Errc::io_failed, "cannot persist state file: " + persisted.error().message);
   }
-  if (const auto written = write_document(ops, path, content); !written) {
+  if (const auto written = replace_document(ops, path, content); !written) {
     return Unexpected<Error>{written.error()};
   }
-  return persisted;
+  auto& candidate = visible_candidate.emplace(std::move(persisted).value());
+  if (const auto synced = sync_parent(ops, path); !synced) {
+    return Unexpected<Error>{synced.error()};
+  }
+  auto durable = std::move(candidate);
+  visible_candidate.reset();
+  return durable;
 }
 
 }  // namespace
@@ -218,8 +222,9 @@ Expected<std::unique_ptr<StateStore>> StateStore::open(StateStoreOptions options
     if (!seeded) {
       return Unexpected<Error>{seeded.error()};
     }
-    auto committed =
-        commit(*file_ops, options.state_file, clock, document.revision, std::move(seeded).value());
+    std::optional<StateDocument> visible_candidate;
+    auto committed = commit(*file_ops, options.state_file, clock, document.revision,
+                            std::move(seeded).value(), visible_candidate);
     if (!committed) {
       return Unexpected<Error>{committed.error()};
     }
@@ -243,7 +248,13 @@ Expected<std::unique_ptr<StateStore>> StateStore::open(StateStoreOptions options
 
 const StateDocument& StateStore::document() const noexcept { return impl_->document; }
 
-Expected<StateDocument> StateStore::update(const Change& change) try {
+Expected<StateDocument> StateStore::update(const Change& change) {
+  std::optional<StateDocument> visible_candidate;
+  return update(change, visible_candidate);
+}
+
+Expected<StateDocument> StateStore::update(const Change& change,
+                                           std::optional<StateDocument>& visible_candidate) try {
   const auto& path = impl_->options.state_file;
   const auto lock = StateFileLock::acquire(path, impl_->options.lock_timeout);
   if (!lock) {
@@ -260,6 +271,20 @@ Expected<StateDocument> StateStore::update(const Change& change) try {
     return make_error(Errc::io_failed, "state file disappeared");
   }
   impl_->document = *std::move(on_disk);
+  if (visible_candidate) {
+    auto& candidate = *visible_candidate;
+    if (candidate != impl_->document) {
+      visible_candidate.reset();
+      return make_error(Errc::busy, "state commit candidate was superseded");
+    }
+    if (const auto synced = sync_parent(ops, path); !synced) {
+      return Unexpected<Error>{synced.error()};
+    }
+    auto durable = std::move(candidate);
+    visible_candidate.reset();
+    return durable;
+  }
+
   auto next = change(impl_->document);
   if (!next) {
     return next;
@@ -275,8 +300,8 @@ Expected<StateDocument> StateStore::update(const Change& change) try {
     return next;
   }
 
-  auto committed =
-      commit(ops, path, impl_->clock.get(), impl_->document.revision, std::move(next).value());
+  auto committed = commit(ops, path, impl_->clock.get(), impl_->document.revision,
+                          std::move(next).value(), visible_candidate);
   if (committed) {
     impl_->document = committed.value();
   }
