@@ -70,7 +70,8 @@ jobs:
     #   gh variable set CI_RUNNER_LABELS --body '["ubuntu-slim"]'
     runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
     timeout-minutes: 15
-    # The two extra read scopes exist for the lint step's one API call, and
+    # The two extra read scopes exist for the lint step's one API call (a
+    # matrix has one permissions block, so the `test` leg gets them too), and
     # sit on this job rather than the workflow (github-actions-hygiene rule
     # 2). On a public repository an issue is readable without them; on a
     # PRIVATE one `issues.get` returns 403 "Resource not accessible by

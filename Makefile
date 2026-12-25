@@ -74,7 +74,7 @@ LLVM_VERSION := 22
 CLANG_FORMAT ?= $(firstword $(shell command -v clang-format-$(LLVM_VERSION) clang-format 2>/dev/null))
 CLANG_TIDY ?= $(firstword $(shell command -v clang-tidy-$(LLVM_VERSION) clang-tidy 2>/dev/null))
 # clang-tidy checks one translation unit per process, so run one per CPU.
-# Serially it alone reached the time limit of the `ci` job.
+# Serially it alone reached the time limit of the CI job.
 TIDY_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 CXX_SOURCES = git ls-files -z -- '*.cpp' '*.hpp'
 CXX_TRANSLATION_UNITS = git ls-files -z -- '*.cpp'
