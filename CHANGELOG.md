@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/TzuH-Hsu/phm-edge-runtime/compare/v0.4.1...v0.4.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* validate Makefile Python version up front ([#106](https://github.com/TzuH-Hsu/phm-edge-runtime/issues/106)) ([c9d1d7e](https://github.com/TzuH-Hsu/phm-edge-runtime/commit/c9d1d7ecf52c095a6a2e04a8038beb3bc3ae162b))
+
 ## [0.4.1](https://github.com/TzuH-Hsu/phm-edge-runtime/compare/v0.4.0...v0.4.1) (2026-12-16)
 
 
