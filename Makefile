@@ -15,7 +15,7 @@
 
 SHELL := /usr/bin/env bash
 PYTHON ?= python3
-.PHONY: help setup lint-licenses sbom lint-docs lint-docs-external lint-actions lint-secrets lint-cpp check-python check lint configure build test-unit test-sanitize test test-one clean verify ci-pr ci-tools check-tool-versions maintenance
+.PHONY: help setup lint-licenses sbom lint-docs lint-docs-external lint-actions lint-secrets lint-cpp check-python check lint configure build test-unit test-sanitize test test-one clean verify ci-pr ci-result ci-tools check-tool-versions maintenance
 
 .DEFAULT_GOAL := help
 
@@ -57,6 +57,7 @@ check: check-python ## Run repo self-consistency scripts (skips scripts not yet 
 	@if [ -x scripts/check-local-md.sh ]; then scripts/check-local-md.sh; else echo "skip: scripts/check-local-md.sh not present yet"; fi
 	@if [ -x scripts/check-label-forms.sh ]; then scripts/check-label-forms.sh; else echo "skip: scripts/check-label-forms.sh not present yet"; fi
 	@if [ -x scripts/check-node-tests.sh ]; then scripts/check-node-tests.sh; else echo "skip: scripts/check-node-tests.sh not present yet"; fi
+	scripts/check-ci-result.sh
 	@if [ -f scripts/test_check_licenses.py ]; then PYTHONDONTWRITEBYTECODE=1 "$(PYTHON)" -m unittest -q scripts/test_check_licenses.py; else echo "skip: scripts/test_check_licenses.py not present yet"; fi
 	"$(PYTHON)" scripts/check-sql.py src
 	PYTHONDONTWRITEBYTECODE=1 "$(PYTHON)" -m unittest -q scripts/test_check_sql.py
@@ -150,6 +151,12 @@ lint-cpp: configure ## Check C++ formatting (clang-format) and static analysis (
 verify: lint test ## L0+L1 - canonical local pre-PR gate
 
 ci-pr: verify ## Alias of verify; ci.yml runs its halves, lint and test, side by side
+
+# The verdict of the required `ci` check over the two halves. ci.yml passes
+# GitHub's combined result of its jobs in CHECKS_RESULT; everything but `success`
+# (failure, cancelled, skipped, nothing at all) fails.
+ci-result: ## CI only - fail unless CHECKS_RESULT is "success"
+	@if [ "$$CHECKS_RESULT" != success ]; then echo "The checks did not succeed (result: '$$CHECKS_RESULT')" >&2; exit 1; fi
 
 # The tools ci.yml installs before each half; maintenance.yml passes its own
 # TOOLS. Kit tools go to the template's scripts/install-ci-tools.sh; the tools

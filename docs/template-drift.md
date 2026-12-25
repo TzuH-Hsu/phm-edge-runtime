@@ -136,6 +136,7 @@ Repo-only files under .github/, scripts/, skills/, docs/setup/, docs/adr/ and Ma
 | docs/development.md | Build requirements, common commands and source layout | #81 |
 | scripts/check-sql.py | Fails on `SELECT *` or an `INSERT` without a column list in any file under `src/`; run by `make check` | #73 |
 | scripts/test_check_sql.py | Unit tests for `scripts/check-sql.py` against `tests/fixtures/sql_check/`, run by `make check` | #73 |
+| Makefile `ci-result`, scripts/check-ci-result.sh | The verdict of the required `ci` check over the `lint` and `test` jobs, and its test, run by `make check` | #135 follow-up |
 | docs/disk-queue.md | Behaviour, errors, threads and schema rules of the disk-backed queue | #73 |
 
 ## Local rules that conflict with kit files
