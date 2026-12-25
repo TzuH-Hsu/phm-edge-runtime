@@ -123,7 +123,7 @@ make test-one TEST=Skeleton
 build/dev/tests/disk_queue_test
 ```
 
-The repository builds no program of its own yet, only the library and its test programs. `disk_queue_test` runs the disk-backed queue ([`docs/disk-queue.md`](docs/disk-queue.md)) against SQLite files in the system's temporary directory and removes them afterwards; it ends with `[  PASSED  ]` and exits with status 0. `build/dev/tests/skeleton_test` compiles every public header on its own.
+The repository builds the library, its test programs and one small program, `phm-run-application`, which starts the installed application package ([`docs/manifests.md`](docs/manifests.md#starting-the-application)). `disk_queue_test` runs the disk-backed queue ([`docs/disk-queue.md`](docs/disk-queue.md)) against SQLite files in the system's temporary directory and removes them afterwards; it ends with `[  PASSED  ]` and exits with status 0. `build/dev/tests/skeleton_test` compiles every public header on its own.
 
 ### 7. Before opening a pull request
 

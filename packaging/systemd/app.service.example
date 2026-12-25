@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+# Example application unit. Install it under the name in update.application_unit
+# and pass the root_dir of the application channel. Only the supervisor starts,
+# stops and restarts it.
+[Unit]
+Description=Application started by the update supervisor
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/phm-run-application /srv/example/app
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+
+# No [Install] section: the unit cannot be enabled, so it never starts on its own at boot.

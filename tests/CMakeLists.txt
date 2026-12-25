@@ -126,3 +126,20 @@ phm_runtime_add_unit_test(directory_channel_test
   SOURCES unit/directory_channel_test.cpp
   LIBS phm_edge_runtime::phm_edge_runtime
 )
+
+phm_runtime_add_unit_test(service_manager_test
+  SOURCES unit/service_manager_test.cpp
+  LIBS phm_edge_runtime::phm_edge_runtime
+)
+target_compile_definitions(service_manager_test PRIVATE
+  PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+
+phm_runtime_add_unit_test(entrypoint_test
+  SOURCES unit/entrypoint_test.cpp
+  LIBS phm_edge_runtime::phm_edge_runtime
+)
+target_include_directories(entrypoint_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src")
+target_compile_definitions(entrypoint_test PRIVATE
+  PHM_TEST_LAUNCHER="$<TARGET_FILE:phm-run-application>")
+add_dependencies(entrypoint_test phm-run-application)

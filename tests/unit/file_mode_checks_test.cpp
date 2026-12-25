@@ -7,6 +7,7 @@
 
 #include "phm/runtime/verify/manifest_checks.hpp"
 #include "support/download_test_fixture.hpp"
+#include "support/invalid_entrypoints.hpp"
 
 namespace phm::runtime::verify {
 namespace {
@@ -102,22 +103,10 @@ TEST(FileModeChecksTest, RejectsMissingEntrypoint) {
 }
 
 TEST(FileModeChecksTest, RejectsInvalidEntrypointAndRetainsOriginalText) {
-  const std::array invalid{Json(""),
-                           Json("."),
-                           Json("./bin/run"),
-                           Json("bin/./run"),
-                           Json("bin//run"),
-                           Json("bin/run/"),
-                           Json("/bin/run"),
-                           Json("../bin/run"),
-                           Json("bin/start"),
-                           Json("share/config.json"),
-                           Json(std::string{"bin/run\0suffix", 14}),
-                           Json(1),
-                           Json(nullptr)};
   auto json = fixture("application-valid.json");
-  for (const auto& entrypoint : invalid) {
-    SCOPED_TRACE(entrypoint.dump());
+  for (const auto& value : test::kInvalidEntrypoints) {
+    SCOPED_TRACE(value);
+    const auto entrypoint = Json::parse(value);
     json.at("entrypoint") = entrypoint;
     const auto manifest = parse_manifest(json.dump(), ChannelKind::application);
     ASSERT_TRUE(manifest);

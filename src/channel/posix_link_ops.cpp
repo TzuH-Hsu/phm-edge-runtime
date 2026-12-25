@@ -16,9 +16,6 @@
 namespace phm::runtime::channel {
 namespace {
 
-// Applications read packages under other accounts.
-constexpr mode_t kFileMode = S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
-
 Unexpected<Error> io_error(std::string_view operation, const std::filesystem::path& path,
                            int error) {
   return make_error(Errc::io_failed, std::string{operation} + " " + path.string() + ": " +
@@ -27,8 +24,8 @@ Unexpected<Error> io_error(std::string_view operation, const std::filesystem::pa
 
 class PosixLinkOps final : public LinkOps {
  public:
-  Expected<Done> copy_file(const std::filesystem::path& from,
-                           const std::filesystem::path& to) override {
+  Expected<Done> copy_file(const std::filesystem::path& from, const std::filesystem::path& to,
+                           std::filesystem::perms mode) override {
     std::error_code error;
     if (std::filesystem::copy_file(from, to, error); error) {
       return io_error("copy to", to, error.value());
@@ -40,7 +37,8 @@ class PosixLinkOps final : public LinkOps {
     if (fd.get() == -1) {
       return io_error("open", to, errno);
     }
-    if (posix::retry_interrupted([&] { return ::fchmod(fd.get(), kFileMode); }) == -1) {
+    if (posix::retry_interrupted([&] { return ::fchmod(fd.get(), static_cast<mode_t>(mode)); }) ==
+        -1) {
       return io_error("set mode of", to, errno);
     }
     if (posix::retry_interrupted([&] { return ::fsync(fd.get()); }) == -1) {

@@ -48,6 +48,7 @@ include/phm/runtime/   public headers, included as <phm/runtime/...>
 src/                   library sources and the library target
 tests/unit/            GoogleTest unit tests
 tests/fixtures/        test data: queue operations, schema fixtures, SQL-check samples
+packaging/systemd/     example unit for the application
 cmake/                 compiler warnings, sanitizers, test dependencies
 ```
 
@@ -57,6 +58,7 @@ cmake/                 compiler warnings, sanitizers, test dependencies
 - CMake options and cache variables of this project start with `PHM_RUNTIME_`.
 - The library is a static library. It links SQLite 3, OpenSSL and libcurl privately and the platform thread library publicly. The installed package configuration resolves these dependencies.
 - Components: the disk-backed queue, `phm::runtime::queue::DiskQueue` ([`disk-queue.md`](disk-queue.md)).
+- One program, `phm-run-application`, the fixed `ExecStart` of the application unit ([`manifests.md`](manifests.md#starting-the-application)).
 - Every SQL statement in `src/` names its columns; `scripts/check-sql.py`, run by `make check`, fails otherwise.
 - Every source file starts with `SPDX-License-Identifier: Apache-2.0`.
 

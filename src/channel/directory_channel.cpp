@@ -12,6 +12,7 @@
 
 #include "phm/runtime/state/state_store.hpp"
 #include "phm/runtime/verify/manifest.hpp"
+#include "phm/runtime/verify/manifest_checks.hpp"
 #include "verify/staged_files.hpp"
 
 namespace phm::runtime::channel {
@@ -30,6 +31,9 @@ constexpr std::string_view kPayloads = "files";
 constexpr auto kDirectoryMode = fs::perms::owner_all | fs::perms::group_read |
                                 fs::perms::group_exec | fs::perms::others_read |
                                 fs::perms::others_exec;
+// Applications read packages under other accounts.
+constexpr auto kFileMode =
+    fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_read | fs::perms::others_read;
 
 Unexpected<Error> io_error(std::string_view operation, const fs::path& path,
                            const std::error_code& error) {
@@ -94,9 +98,14 @@ Expected<Done> require_type(const fs::path& path, fs::file_type expected) {
   return Done{};
 }
 
+struct PackageFile {
+  std::string path;  // the listed path, normalised
+  fs::perms mode;
+};
+
 struct PackageFiles {
-  std::string manifest;            // the bytes of manifest.json
-  std::vector<std::string> paths;  // the listed paths, normalised
+  std::string manifest;  // the bytes of manifest.json
+  std::vector<PackageFile> files;
 };
 
 Expected<Done> check_payload(const fs::path& directory, const std::string& path,
@@ -140,8 +149,8 @@ Expected<PackageFiles> read_package(const fs::path& directory, const fs::path& p
   if (!bytes) {
     return Unexpected{bytes.error()};
   }
-  PackageFiles files{.manifest = std::move(bytes).value().value_or(""), .paths = {}};
-  const auto manifest = verify::parse_manifest(files.manifest, kind);
+  PackageFiles package_files{.manifest = std::move(bytes).value().value_or(""), .files = {}};
+  const auto manifest = verify::parse_manifest(package_files.manifest, kind);
   if (!manifest) {
     return make_error(manifest.error().code,
                       manifest_file.string() + ": " + manifest.error().message);
@@ -158,17 +167,37 @@ Expected<PackageFiles> read_package(const fs::path& directory, const fs::path& p
     if (const auto present = check_payload(payloads, *path, file.size); !present) {
       return Unexpected{present.error()};
     }
-    files.paths.push_back(std::move(*path));
+    const auto mode = kind == ChannelKind::application ? verify::parse_file_mode(file.mode)
+                                                       : std::optional{kFileMode};
+    if (!mode) {
+      return mismatch(manifest_file, "lists a file mode that is not allowed");
+    }
+    package_files.files.push_back({.path = std::move(*path), .mode = *mode});
   }
-  return files;
+  return package_files;
+}
+
+// An application file without its mode bits would not run after the switch.
+Expected<Done> check_modes(const fs::path& directory, const std::vector<PackageFile>& files) {
+  for (const auto& file : files) {
+    std::error_code error;
+    const auto actual = fs::symlink_status(directory / file.path, error).permissions();
+    if (error) {
+      return io_error("inspect", directory / file.path, error);
+    }
+    if (actual != file.mode) {
+      return mismatch(directory / file.path, "has another mode than its manifest lists");
+    }
+  }
+  return Done{};
 }
 
 // root and every directory below it that a listed path needs, parents first.
 std::set<fs::path> package_directories(const fs::path& root,
-                                       const std::vector<std::string>& paths) {
+                                       const std::vector<PackageFile>& files) {
   std::set<fs::path> directories{root};
-  for (const auto& path : paths) {
-    for (auto parent = fs::path{path}.parent_path(); !parent.empty();
+  for (const auto& file : files) {
+    for (auto parent = fs::path{file.path}.parent_path(); !parent.empty();
          parent = parent.parent_path()) {
       directories.insert(root / parent);
     }
@@ -178,20 +207,20 @@ std::set<fs::path> package_directories(const fs::path& root,
 
 // Writes the package's files, without the staging-only files/ level, and syncs them.
 Expected<Done> copy_package(LinkOps& link_ops, const fs::path& staged,
-                            const std::vector<std::string>& paths, const fs::path& target) {
-  const auto directories = package_directories(target, paths);
+                            const std::vector<PackageFile>& files, const fs::path& target) {
+  const auto directories = package_directories(target, files);
   for (const auto& directory : directories) {
     if (auto created = make_directory(directory); !created) {
       return created;
     }
   }
   for (const auto name : {kManifest, kSignature}) {
-    if (auto copied = link_ops.copy_file(staged / name, target / name); !copied) {
+    if (auto copied = link_ops.copy_file(staged / name, target / name, kFileMode); !copied) {
       return copied;
     }
   }
-  for (const auto& path : paths) {
-    if (auto copied = link_ops.copy_file(staged / kPayloads / path, target / path); !copied) {
+  for (const auto& [path, mode] : files) {
+    if (auto copied = link_ops.copy_file(staged / kPayloads / path, target / path, mode); !copied) {
       return copied;
     }
   }
@@ -364,7 +393,7 @@ Expected<Done> DirectoryChannel::install(const PackageRef& package, const fs::pa
     return Unexpected{cleared.error()};
   }
   const auto& partial = cleared.value();
-  if (auto copied = copy_package(*link_ops_, staged, files.value().paths, partial); !copied) {
+  if (auto copied = copy_package(*link_ops_, staged, files.value().files, partial); !copied) {
     return copied;
   }
   return link_ops_->rename(partial, target);
@@ -379,8 +408,14 @@ Expected<Done> DirectoryChannel::point_current_at(const PackageRef& package) {
   if (!installed.value()) {
     return make_error(Errc::not_found, package.directory_name() + " is not installed");
   }
-  if (const auto complete = read_package(directory, directory, package, options_.kind); !complete) {
+  const auto complete = read_package(directory, directory, package, options_.kind);
+  if (!complete) {
     return Unexpected{complete.error()};
+  }
+  if (options_.kind == ChannelKind::application) {
+    if (auto modes = check_modes(directory, complete.value().files); !modes) {
+      return modes;
+    }
   }
   const auto running = running_package();
   if (!running) {

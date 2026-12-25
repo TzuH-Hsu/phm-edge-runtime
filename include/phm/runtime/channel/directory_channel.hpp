@@ -20,9 +20,10 @@ namespace phm::runtime::channel {
 class LinkOps {
  public:
   virtual ~LinkOps() = default;
-  // Copies a regular file to the new file `to`, readable by everyone, and syncs it.
+  // Copies a regular file to the new file `to`, sets its mode, and syncs it.
   [[nodiscard]] virtual Expected<Done> copy_file(const std::filesystem::path& from,
-                                                 const std::filesystem::path& to) = 0;
+                                                 const std::filesystem::path& to,
+                                                 std::filesystem::perms mode) = 0;
   // symlink(2): link -> target. target is stored as given (relative).
   [[nodiscard]] virtual Expected<Done> create_symlink(const std::filesystem::path& target,
                                                       const std::filesystem::path& link) = 0;
@@ -65,7 +66,8 @@ class DirectoryChannel final : public update::Channel {
   [[nodiscard]] const std::string& name() const override;
   [[nodiscard]] ChannelKind kind() const override;
 
-  // Copies the staged package into versions/ and points current at it. It
+  // Copies the staged package into versions/ and points current at it. Files get
+  // the mode that an application manifest lists, all others are 0644. It
   // replaces an installed copy, which may be damaged or signed by a retired
   // key, unless that is the current package. Without a staged copy it uses the
   // installed one. A failure before current is replaced leaves the old link in
