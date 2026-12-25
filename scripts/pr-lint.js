@@ -310,7 +310,7 @@ async function closingRead(github, owner, repo, number) {
     const forbidden = (err && err.status === 403) || ((err && err.errors) || []).some((e) => e.type === 'FORBIDDEN');
     if (forbidden) {
       throw new Error(`could not read which issues PR #${number} closes: ${err.message} — the workflow's GITHUB_TOKEN ` +
-        "cannot read them; on a private repository the job needs `issues: read` and `pull-requests: read` on the ci job's permissions block");
+        "cannot read them; on a private repository the job needs `issues: read` and `pull-requests: read` in its permissions block");
     }
     throw new Error(`could not read which issues PR #${number} closes: ${err && err.message ? err.message : err}`);
   }

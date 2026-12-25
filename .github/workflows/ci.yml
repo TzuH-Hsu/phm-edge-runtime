@@ -1,6 +1,6 @@
 name: CI
 
-# The `ci` job below is this repository's ONLY required status check
+# The `ci` job at the end is this repository's ONLY required status check
 # (.github/rulesets/main-branch.json -> required_status_checks context "ci").
 # Renaming the job key breaks every merge until the ruleset is updated to match.
 #
@@ -12,12 +12,11 @@ name: CI
 #
 # Job-level `if:` is the opposite trap: a skipped job reports SUCCESS and
 # satisfies the required check, letting unverified code merge past the gate.
-# Neither mechanism belongs on this job.
+# Neither mechanism belongs here. The one exception is `if: always()` on `ci`,
+# which prevents a skip (see that job).
 #
-# There is no minutes argument for either. The job runs in ~15s: on a public
-# repository hosted runners are free, and on a private one it bills a single
-# rounded-up minute whether it does work or not (docs/setup/runners.md).
-# Skipping saves at most that minute and risks everything.
+# There is no minutes argument for either: on a public repository hosted
+# runners are free (docs/setup/runners.md).
 
 on:
   pull_request:
@@ -51,7 +50,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  ci:
+  # `make verify` in its two halves, side by side: one runner each, so neither
+  # waits for the other. To add a check, add it to `make lint` or `make test`,
+  # not here.
+  checks:
+    name: ${{ matrix.target }}
+    strategy:
+      # Both halves always report; a lint finding does not hide a test failure.
+      fail-fast: false
+      matrix:
+        target: [lint, test]
     # Runner. `ubuntu-latest` on purpose, not by default.
     #
     # Standard GitHub-hosted runners are free for public repositories, so a
@@ -62,7 +70,8 @@ jobs:
     #   gh variable set CI_RUNNER_LABELS --body '["ubuntu-slim"]'
     runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
     timeout-minutes: 15
-    # The two extra read scopes exist for the lint step's one API call, and
+    # The two extra read scopes exist for the lint step's one API call (a
+    # matrix has one permissions block, so the `test` leg gets them too), and
     # sit on this job rather than the workflow (github-actions-hygiene rule
     # 2). On a public repository an issue is readable without them; on a
     # PRIVATE one `issues.get` returns 403 "Resource not accessible by
@@ -96,7 +105,7 @@ jobs:
       # release-please's `autorelease: pending` label — never by branch name.
       # Step-level `if` so the job still reports on push.
       - name: Lint the pull request
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && matrix.target == 'lint'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
@@ -116,5 +125,34 @@ jobs:
       - name: Install CI tools
         run: make ci-tools
 
-      - name: Run CI
-        run: make ci-pr
+      - name: Run make ${{ matrix.target }}
+        run: make ${{ matrix.target }}
+
+  # The required check: green only when both halves of `checks` succeeded.
+  #
+  # `if: always()` is what keeps this safe. Without it, a failed, cancelled or
+  # skipped `checks` would skip this job, and a skipped job satisfies the
+  # required check. With it, the job runs in every case and passes for exactly
+  # one result: a matrix job's result is `success` only when every leg
+  # succeeded, and a leg that hits its time limit is not a success.
+  #
+  # GitHub creates this check when `checks` has finished. A run that an event
+  # without a new commit starts (an edited body, a label) therefore leaves the
+  # commit's earlier `ci` result standing until it reaches this job.
+  ci:
+    needs: checks
+    if: always()
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS || '["ubuntu-latest"]') }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require every check to have succeeded
+        env:
+          CHECKS_RESULT: ${{ needs.checks.result }}
+        run: make ci-result
