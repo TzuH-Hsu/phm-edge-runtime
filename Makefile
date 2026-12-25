@@ -126,8 +126,10 @@ clean: ## Remove the build trees (build/ only)
 
 # clang-tidy ignores a .clang-tidy it cannot parse (for example a key its
 # release does not know) and still exits 0, so lint-cpp fails on any message
-# from --dump-config first. The header filter is anchored to this checkout, so
-# headers under build/ (downloaded test dependencies) are never checked.
+# from --dump-config first, for src/ and for tests/, which has a .clang-tidy of
+# its own. (--dump-config wants a path, not an existing file.) The header filter
+# is anchored to this checkout, so headers under build/ (downloaded test
+# dependencies) are never checked.
 lint-cpp: configure ## Check C++ formatting (clang-format) and static analysis (clang-tidy)
 	@test -n "$(CLANG_FORMAT)" || { echo 'install: brew install llvm, then put "$$(brew --prefix llvm)/bin" on PATH'; exit 1; }
 	@test -n "$(CLANG_TIDY)" || { echo 'install: brew install llvm, then put "$$(brew --prefix llvm)/bin" on PATH'; exit 1; }
@@ -139,15 +141,17 @@ lint-cpp: configure ## Check C++ formatting (clang-format) and static analysis (
 	  fi; \
 	done
 	$(CXX_SOURCES) | xargs -0 -r $(CLANG_FORMAT) --dry-run --Werror
-	@err="$$($(CLANG_TIDY) --dump-config 2>&1 >/dev/null)"; \
-	if [ -n "$$err" ]; then echo "$$err" >&2; echo "clang-tidy cannot read .clang-tidy" >&2; exit 1; fi
+	@for dir in src tests; do \
+	  err="$$($(CLANG_TIDY) --dump-config $$dir/any.cpp -- 2>&1 >/dev/null)"; \
+	  if [ -n "$$err" ]; then echo "$$err" >&2; echo "clang-tidy cannot read the .clang-tidy for $$dir/" >&2; exit 1; fi; \
+	done
 	set -o pipefail; $(CXX_TRANSLATION_UNITS) | xargs -0 -r -n 1 -P $(TIDY_JOBS) $(CLANG_TIDY) -p build/dev --quiet --header-filter='^$(CURDIR)/(include|src|tests)/'
 
 verify: lint test ## L0+L1 - canonical local pre-PR gate
 
-ci-pr: verify ## Alias of verify; what ci.yml runs
+ci-pr: verify ## Alias of verify; ci.yml runs its halves, lint and test, side by side
 
-# The tools ci.yml installs before `make ci-pr`; maintenance.yml passes its own
+# The tools ci.yml installs before each half; maintenance.yml passes its own
 # TOOLS. Kit tools go to the template's scripts/install-ci-tools.sh; the tools
 # this repository adds (EXTRA_CI_TOOLS, pinned in scripts/tool-pins.extra and
 # scripts/tool-pins.yocto) go to scripts/install-extra-tools.sh, so the kit

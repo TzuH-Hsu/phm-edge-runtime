@@ -118,6 +118,6 @@ the empty-licence rule to let them through.
 
 - `AGENTS.md` — canonical ladder table and operating rules 4/5
 - `Makefile` — `lint`, `test`, `verify`, `ci-pr` targets
-- `` `.github/workflows/ci.yml` `` — runs `make ci-pr` (= L0 + L1) on every PR and push to `main`
+- `` `.github/workflows/ci.yml` `` — runs `make lint` and `make test` (L0 and L1, as parallel jobs) on every PR and push to `main`
 - `` `skills/github-actions-hygiene/SKILL.md` `` — how CI wires into make targets
 - `` `skills/incident-response/SKILL.md` `` — what to do when a shipped change turns out to have skipped a level it needed
