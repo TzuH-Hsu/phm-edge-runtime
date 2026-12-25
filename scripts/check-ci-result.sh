@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # check-ci-result.sh — tests `make ci-result`, the verdict of the required check.
 #
 # Runs the target with every result GitHub can give a job, and with none.
