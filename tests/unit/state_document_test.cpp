@@ -314,5 +314,49 @@ TEST(ShippedVersions, RejectsInvalidShapeAndFormat) {
   }
 }
 
+// GoogleTest assertion macros inflate the measured complexity.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST(StateDocument, DirectoryPackageMembersAreOptionalAndRoundTrip) {
+  const auto older = decode_state_document(
+      R"({"format_version":1,"revision":3,"channels":{"app":{"kind":"application","state":"trial","current":"1.4.0"}}})");
+  ASSERT_TRUE(older) << older.error().message;
+  const auto& plain = older.value().channels.at("app");
+  EXPECT_FALSE(plain.current_name);
+  EXPECT_FALSE(plain.pending_rollback);
+  EXPECT_FALSE(plain.restart_pending);
+  EXPECT_FALSE(plain.start_refused);
+  EXPECT_TRUE(older.value().last_all_safe_names.empty());
+
+  auto document = older.value();
+  auto& record = document.channels.at("app");
+  record.current_name = "example-app";
+  record.safe_name = "example-app";
+  record.target_name = "other-app";
+  record.pending_rollback = DirectoryRollback{.name = "example-app",
+                                              .version = {.major = 1, .minor = 3, .patch = 0},
+                                              .code = ResultCode::rolled_back_health,
+                                              .unknown = {}};
+  record.package_artifact_ids = {{"example-app-1.4.0", "art-0034"}};
+  record.restart_pending = true;
+  record.start_refused = ResultCode::rejected_incompatible;
+  document.last_all_safe_names = {{"app", "example-app"}};
+  const auto reloaded = decode_state_document(encode_state_document(document));
+  ASSERT_TRUE(reloaded) << reloaded.error().message;
+  EXPECT_EQ(reloaded.value(), document);
+}
+
+TEST(StateDocument, RefusesInvalidDirectoryPackageMembers) {
+  for (const std::string member :
+       {R"("current_name":"../app")", R"("safe_name":"")", R"("target_name":7)",
+        R"("pending_rollback":{"name":"a/b","version":"1.0.0","code":"rolled_back_health"})",
+        R"("pending_rollback":{"name":"example-app","version":"1.0.0","code":"applied"})"}) {
+    const auto decoded = decode_state_document(
+        R"({"format_version":1,"revision":3,"channels":{"app":{"kind":"application","state":"trial",)" +
+        member + "}}}");
+    ASSERT_FALSE(decoded) << member;
+    EXPECT_EQ(decoded.error().code, Errc::parse_failed) << member;
+  }
+}
+
 }  // namespace
 }  // namespace phm::runtime::state

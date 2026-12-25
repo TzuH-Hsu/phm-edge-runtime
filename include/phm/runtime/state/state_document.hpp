@@ -109,6 +109,16 @@ struct ImageRollbackIntent {
   friend bool operator==(const ImageRollbackIntent&, const ImageRollbackIntent&) = default;
 };
 
+// A rollback of an application or model channel, recorded before `current` changes.
+struct DirectoryRollback {
+  std::string name;  // The package to return to.
+  Version version;
+  ResultCode code = ResultCode::rolled_back_health;
+  UnknownMembers unknown;
+
+  friend bool operator==(const DirectoryRollback&, const DirectoryRollback&) = default;
+};
+
 struct ChannelRecord {
   ChannelKind kind = ChannelKind::model;
   ChannelState state = ChannelState::confirmed;
@@ -135,6 +145,20 @@ struct ChannelRecord {
   bool new_slot_ack_awaiting_sync = false;
   bool timed_out_mark_pending = false;
   UnknownMembers unknown;
+
+  // Application and model channels only. Versions compare only within one release
+  // name. A name is empty for a shipped package.
+  std::optional<std::string> current_name;
+  std::optional<std::string> safe_name;
+  std::optional<std::string> target_name;
+  std::optional<DirectoryRollback> pending_rollback;
+  // The application has not been restarted or told since `current` changed.
+  bool restart_pending = false;
+  // The artifact ID of each installed package, by package directory name. An
+  // entry can outlive its package.
+  std::map<std::string, std::string, std::less<>> package_artifact_ids;
+  // Why the application may not start with the current package; already reported.
+  std::optional<ResultCode> start_refused;
 
   std::optional<ImageAttempt> image_attempt;
   std::optional<ImageRollbackIntent> image_rollback_intent;
@@ -174,6 +198,8 @@ struct StateDocument {
   std::vector<BlocklistEntry> blocklist;
   DeviceHealth health;
   std::map<std::string, std::optional<Version>, std::less<>> last_all_safe;
+  // The release names of the directory packages in last_all_safe, where known.
+  std::map<std::string, std::string, std::less<>> last_all_safe_names;
   UnknownMembers unknown;
 
   friend bool operator==(const StateDocument&, const StateDocument&) = default;

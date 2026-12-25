@@ -7,6 +7,7 @@
 #include <map>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <phm/runtime/package_ref.hpp>
 #include <phm/runtime/state/state_document.hpp>
 #include <ranges>
 #include <set>
@@ -63,6 +64,24 @@ template <typename Record, typename Field>
 void image_record_fields(Record& record, Field& field) {
   field("image_attempt", record.image_attempt);
   field("image_rollback_intent", record.image_rollback_intent);
+}
+
+template <typename Record, typename Field>
+void directory_fields(Record& record, Field& field) {
+  field("current_name", record.current_name);
+  field("safe_name", record.safe_name);
+  field("target_name", record.target_name);
+  field("pending_rollback", record.pending_rollback);
+  field("package_artifact_ids", record.package_artifact_ids);
+  field("restart_pending", record.restart_pending);
+  field("start_refused", record.start_refused);
+}
+
+template <typename Record, typename Field>
+void directory_rollback_fields(Record& record, Field& field) {
+  field("name", record.name, true);
+  field("version", record.version, true);
+  field("code", record.code, true);
 }
 
 template <typename Record, typename Field>
@@ -159,6 +178,7 @@ void document_fields(Record& record, Field& field) {
   field("blocklist", record.blocklist);
   field("health", record.health);
   field("last_all_safe", record.last_all_safe);
+  field("last_all_safe_names", record.last_all_safe_names);
 }
 
 template <typename JsonType = Json>
@@ -236,6 +256,7 @@ bool read_value(const Json& value, ResultCode& output) {
 
 bool read_value(const Json& value, ImageActivationEvidence& output);
 bool read_value(const Json& value, ImageAttempt& output);
+bool read_value(const Json& value, DirectoryRollback& output);
 bool read_value(const Json& value, ImageRollbackIntent& output);
 bool read_value(const Json& value, ImageTrialBoot& output);
 bool read_value(const Json& value, ImageSwitchingSend& output);
@@ -360,6 +381,10 @@ bool read_value(const Json& value, ImageRollbackIntent& output) {
   return read_record(value, output, rollback_intent_fields<ImageRollbackIntent, ObjectReader>);
 }
 
+bool read_value(const Json& value, DirectoryRollback& output) {
+  return read_record(value, output, directory_rollback_fields<DirectoryRollback, ObjectReader>);
+}
+
 bool read_value(const Json& value, ImageTrialBoot& output) {
   return read_record(value, output, trial_boot_fields<ImageTrialBoot, ObjectReader>);
 }
@@ -380,6 +405,7 @@ bool read_value(const Json& value, ImageSyncedObservation& output) {
 bool read_value(const Json& value, ChannelRecord& output) {
   ObjectReader reader(value);
   channel_fields(output, reader);
+  directory_fields(output, reader);
   image_fields(output, reader);
   image_record_fields(output, reader);
   if (!reader.valid()) {
@@ -428,6 +454,7 @@ OrderedJson write_value(ResultCode value) { return to_string(value); }
 OrderedJson write_value(const ImageActivationEvidence& value);
 OrderedJson write_value(const ImageAttempt& value);
 OrderedJson write_value(const ImageRollbackIntent& value);
+OrderedJson write_value(const DirectoryRollback& value);
 OrderedJson write_value(const ImageTrialBoot& value);
 OrderedJson write_value(const ImageSwitchingSend& value);
 OrderedJson write_value(const ImageTrialAck& value);
@@ -508,6 +535,11 @@ OrderedJson write_value(const ImageRollbackIntent& value) {
       value, [](const auto& record, auto& field) { rollback_intent_fields(record, field); });
 }
 
+OrderedJson write_value(const DirectoryRollback& value) {
+  return write_record(
+      value, [](const auto& record, auto& field) { directory_rollback_fields(record, field); });
+}
+
 OrderedJson write_value(const ImageTrialBoot& value) {
   return write_record(value,
                       [](const auto& record, auto& field) { trial_boot_fields(record, field); });
@@ -534,6 +566,8 @@ OrderedJson write_value(const ChannelRecord& value) {
   channel_fields(value, fields);
   if (value.kind == ChannelKind::image) {
     image_fields(value, fields);
+  } else {
+    directory_fields(value, fields);
   }
   if (value.kind == ChannelKind::image || value.image_attempt || value.image_rollback_intent) {
     image_record_fields(value, fields);
@@ -649,6 +683,19 @@ bool is_intent_result(ResultCode code) {
          code == ResultCode::rolled_back_load;
 }
 
+bool is_optional_release_name(const std::optional<std::string>& name) {
+  return !name || is_valid_release_name(*name);
+}
+
+bool valid_directory_members(const ChannelRecord& channel) {
+  const auto& rollback = channel.pending_rollback;
+  return is_optional_release_name(channel.current_name) &&
+         is_optional_release_name(channel.safe_name) &&
+         is_optional_release_name(channel.target_name) &&
+         (!rollback || (channel.kind != ChannelKind::image &&
+                        is_valid_release_name(rollback->name) && is_intent_result(rollback->code)));
+}
+
 bool valid_rollback_intent(const ImageRollbackIntent& intent, std::string_view channel) {
   return intent.channel == channel && is_identity_text(intent.channel) &&
          is_identity_text(intent.artifact_id) && is_identity_text(intent.booted_slot) &&
@@ -708,6 +755,9 @@ Expected<StateDocument> decode_state_document(std::string_view json) {
     return make_error(Errc::parse_failed, "invalid state member: next_result_id");
   }
   for (const auto& [name, channel] : document.channels) {
+    if (!valid_directory_members(channel)) {
+      return make_error(Errc::parse_failed, "invalid state member: directory package of " + name);
+    }
     if (channel.image_attempt &&
         (channel.kind != ChannelKind::image ||
          !valid_image_attempt(*channel.image_attempt, name, document.revision))) {

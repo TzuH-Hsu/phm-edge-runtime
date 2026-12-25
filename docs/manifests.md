@@ -201,6 +201,53 @@ and does not notify the application. The caller does these, removes the staged
 copy after a successful switch, and deletes packages it no longer retains with
 `remove`.
 
+## Rolling back
+
+`channel::SwitchCoordinator` completes a switch and rolls packages back, so
+that the application only runs with packages that work together. The state file
+records each operation before `current` changes, and its result, the blocklist
+entry and the new channel record afterwards in one write. After an error or a
+restart, `ensure_compatible` finishes what was recorded.
+
+- A rollback returns the channel to its safe package, which can be older than
+  the previous one. Nothing is downloaded, and the version floor does not
+  apply. The package that failed is blocked and then deleted. Without an
+  artifact ID it cannot be blocked, and it stays until the next confirmation.
+- The caller supplies the check of an installed package: its manifest, its
+  signature under the current trust data, and its files. The coordinator runs it
+  in the same call before `current` moves and before the application starts,
+  also when it resumes an operation after a restart. A damaged copy is recorded
+  as `rejected_manifest` with the detail `local_copy` and is not blocked, because
+  the release is not at fault. An untrusted one is recorded as
+  `rejected_signature` and blocked. Both are deleted, and the channel goes to
+  another verified package. If there is none, the application stays stopped. A
+  package that cannot be read at that moment is not judged: the call fails and
+  can be repeated.
+- A safe package on the source's frozen list stays a rollback target, because it
+  ran safely on this device. A package that failed here does not.
+- When the packages do not work together, the other channels return to
+  `last_all_safe`, the last combination in which every channel was safe, with
+  the result `rolled_back_dependency`. If that does not work either, one
+  channel moves to its highest retained version that does. The coordinator
+  looks for a combination first and moves the links after it found one.
+- When no retained combination works, no link moves. The coordinator stops the
+  application and records `rejected_incompatible` once for each channel that
+  fails a check. The report lists the failing fields for the log. The
+  application stays stopped until a package arrives that works.
+- An application switch and every rollback restart the application once. A model
+  switch alone sends `update.model_reload_signal` to its main process. The
+  record keeps `restart_pending` until that succeeded.
+- After a confirmation the channel keeps the confirmed package and the one
+  before it: the next lower version with the same release name, or the package
+  in `last_all_safe` after the release name changed. When that is no longer
+  known, it keeps all packages with other names until the next confirmation.
+
+State records name packages with the optional members `current_name`,
+`safe_name`, `target_name` and `last_all_safe_names`, because versions compare
+only within one release name. Without a name, a version selects a package only
+when exactly one retained package has it. The coordinator does not move an
+image.
+
 ## Starting the application
 
 The application runs in a systemd service unit that only the supervisor

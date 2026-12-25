@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "channel": "model",
+  "runtime_contract": 2,
+  "model": {
+    "model_id": "example-model",
+    "version": "2.0.0",
+    "path": "model.bin",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "input": {
+    "feature_contract": {
+      "feature_set_version": 1
+    }
+  }
+}

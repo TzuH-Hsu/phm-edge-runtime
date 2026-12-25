@@ -39,7 +39,7 @@ phm_runtime_add_unit_test(notify_socket_test
   LIBS phm_edge_runtime::phm_edge_runtime
 )
 
-foreach(test_name command_source_test settings_test source_json_test update_interfaces_test)
+foreach(test_name blocklist_test command_source_test result_log_test settings_test source_json_test update_interfaces_test)
   phm_runtime_add_unit_test(${test_name}
     SOURCES unit/${test_name}.cpp
     LIBS phm_edge_runtime::phm_edge_runtime
@@ -126,6 +126,14 @@ phm_runtime_add_unit_test(directory_channel_test
   SOURCES unit/directory_channel_test.cpp
   LIBS phm_edge_runtime::phm_edge_runtime
 )
+
+phm_runtime_add_unit_test(switch_coordinator_test
+  SOURCES unit/switch_coordinator_test.cpp
+  LIBS phm_edge_runtime::phm_edge_runtime
+)
+target_compile_definitions(switch_coordinator_test PRIVATE
+  PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+target_include_directories(switch_coordinator_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 phm_runtime_add_unit_test(service_manager_test
   SOURCES unit/service_manager_test.cpp

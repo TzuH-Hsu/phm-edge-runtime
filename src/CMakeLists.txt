@@ -10,7 +10,11 @@
 # (cmake/phm_edge_runtimeConfig.cmake).
 
 add_library(phm_edge_runtime STATIC
+  channel/combination_check.cpp
+  channel/coordinator_rollback.cpp
+  channel/coordinator_state.cpp
   channel/directory_channel.cpp
+  channel/switch_coordinator.cpp
   channel/posix_link_ops.cpp
   channel_kind.cpp
   compat/active_input.cpp
@@ -33,7 +37,9 @@ add_library(phm_edge_runtime STATIC
   service/entrypoint.cpp
   service/systemctl_service_manager.cpp
   service/validation.cpp
+  state/blocklist.cpp
   state/file_ops.cpp
+  state/result_log.cpp
   state/resume.cpp
   state/state_document.cpp
   state/state_store.cpp
