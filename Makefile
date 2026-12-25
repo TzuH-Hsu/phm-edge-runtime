@@ -73,6 +73,9 @@ lint: lint-docs lint-actions lint-secrets lint-cpp lint-licenses check ## L0 - a
 LLVM_VERSION := 22
 CLANG_FORMAT ?= $(firstword $(shell command -v clang-format-$(LLVM_VERSION) clang-format 2>/dev/null))
 CLANG_TIDY ?= $(firstword $(shell command -v clang-tidy-$(LLVM_VERSION) clang-tidy 2>/dev/null))
+# clang-tidy checks one translation unit per process, so run one per CPU.
+# Serially it alone reached the time limit of the `ci` job.
+TIDY_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 CXX_SOURCES = git ls-files -z -- '*.cpp' '*.hpp'
 CXX_TRANSLATION_UNITS = git ls-files -z -- '*.cpp'
 
@@ -138,7 +141,7 @@ lint-cpp: configure ## Check C++ formatting (clang-format) and static analysis (
 	$(CXX_SOURCES) | xargs -0 -r $(CLANG_FORMAT) --dry-run --Werror
 	@err="$$($(CLANG_TIDY) --dump-config 2>&1 >/dev/null)"; \
 	if [ -n "$$err" ]; then echo "$$err" >&2; echo "clang-tidy cannot read .clang-tidy" >&2; exit 1; fi
-	$(CXX_TRANSLATION_UNITS) | xargs -0 -r $(CLANG_TIDY) -p build/dev --quiet --header-filter='^$(CURDIR)/(include|src|tests)/'
+	set -o pipefail; $(CXX_TRANSLATION_UNITS) | xargs -0 -r -n 1 -P $(TIDY_JOBS) $(CLANG_TIDY) -p build/dev --quiet --header-filter='^$(CURDIR)/(include|src|tests)/'
 
 verify: lint test ## L0+L1 - canonical local pre-PR gate
 
