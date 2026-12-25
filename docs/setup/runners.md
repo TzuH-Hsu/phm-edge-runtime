@@ -90,7 +90,7 @@ not relaxing the guard.
 **This is a security boundary, not a preference.** `.github/workflows/ci.yml`
 triggers on every `pull_request`. On a **public** repository that includes pull
 requests from forks, and the job checks out the pull request's own tree and then
-runs `make ci-tools` and `make ci-pr` from it. Anyone on the internet who opens
+runs `make ci-tools`, `make lint` and `make test` from it. Anyone on the internet who opens
 a pull request therefore executes their own `Makefile` and their own
 `scripts/` on your machine — with your filesystem, your network position, and
 any credentials reachable from that host. Ephemeral cleanup does not help: the
