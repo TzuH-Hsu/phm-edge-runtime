@@ -87,6 +87,15 @@ foreach(test_name manifest_parse_test manifest_checks_test file_mode_checks_test
     PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
 
+foreach(test_name compatibility_test compatibility_disk_test)
+  phm_runtime_add_unit_test(${test_name}
+    SOURCES unit/${test_name}.cpp
+    LIBS phm_edge_runtime::phm_edge_runtime
+  )
+endforeach()
+target_compile_definitions(compatibility_disk_test PRIVATE
+  PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+
 foreach(test_name download_backoff_test download_downloader_test download_poller_test
                   download_registration_test download_staging_test)
   phm_runtime_add_unit_test(${test_name}
@@ -112,3 +121,8 @@ target_compile_definitions(download_transport_test PRIVATE PHM_TEST_DOWNLOAD_TLS
 phm_runtime_set_warnings(download_transport_test)
 gtest_discover_tests(download_transport_test DISCOVERY_MODE PRE_TEST
   PROPERTIES FIXTURES_REQUIRED download_tls)
+
+phm_runtime_add_unit_test(directory_channel_test
+  SOURCES unit/directory_channel_test.cpp
+  LIBS phm_edge_runtime::phm_edge_runtime
+)

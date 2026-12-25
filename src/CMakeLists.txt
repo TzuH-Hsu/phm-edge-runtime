@@ -10,7 +10,11 @@
 # (cmake/phm_edge_runtimeConfig.cmake).
 
 add_library(phm_edge_runtime STATIC
+  channel/directory_channel.cpp
+  channel/posix_link_ops.cpp
   channel_kind.cpp
+  compat/active_input.cpp
+  compat/compatibility.cpp
   clock.cpp
   config/settings.cpp
   download/backoff.cpp

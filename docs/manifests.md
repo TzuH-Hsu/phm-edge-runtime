@@ -109,6 +109,50 @@ failures are operational errors. The whole-directory check shares these
 verification rules for existing payloads. The caller owns publication,
 compatibility checks after payload verification, result recording and cleanup.
 
+## Compatibility matrix
+
+`compat::check_compatibility` takes the running image version, the optional
+application declaration, and the installed model declarations. For each model
+in input order it checks the application's inclusive `runtime_contract`
+range and membership in its `feature_set_version` list, in that order. It
+then compares the application's required `min_os_version` with the running image
+numerically, allowing equality. With no installed application the report is
+compatible and there is no application to start. An installed application
+still needs a compatible image when no models are installed.
+
+The report lists every failed field with the configured channel name, the
+accepted value, and the declared value. Model checks use the signed
+`model.version`, top-level `runtime_contract`, and nested
+`input.feature_contract.feature_set_version` as parsed by the manifest parser.
+
+`compat::read_active_input` reads each directory channel's
+`current -> versions/<name>-<version>` link and the `manifest.json` in that
+package directory, where `<name>` is the signed release name. Only an absent `current` link omits the channel. The reader requires
+the exact relative target and disallows symlinks below the configured root
+apart from `current`. The signed layer must agree with the configured
+kind, and the signed name and version with the link. A missing package directory or manifest returns
+`not_found`. An unsupported model schema retains the parser's
+`unsupported_format` error. The reader uses the same parser as verification.
+When retained versions require re-verification, the caller uses
+`SignatureVerifier::verify_installed` on each selected version directory with
+a verifier opened against the persisted trust policy. This checks the
+manifest signature, signer role, and signed layer before compatibility is
+evaluated. A trust error blocks startup or activation.
+
+For directory update verification, the caller reads the other channels and
+overlays the verified candidate after the payload hashes pass. The replaced
+channel's installed declaration can be unreadable. An incompatible report
+blocks the switch and records `rejected_incompatible` with null detail and no
+blocklist entry. The caller logs each failed field separately. Operational
+errors also block the switch and are logged as errors.
+
+The production supervisor must use the actual booted image version and gate
+startup and resumed downloads after switch recovery, trial reboot handling,
+and any new-image signature recheck. After rollback, the caller must recheck
+the matrix before starting the application. A missing image version or failed
+manifest read blocks startup. Recovery checks retained combinations and keeps
+the application stopped until a compatible combination is verified.
+
 ## Image bundle
 
 After RAUC verifies an image bundle, compare its signed `[update]`
@@ -116,3 +160,41 @@ After RAUC verifies an image bundle, compare its signed `[update]`
 `[update]` `version` and optional `[meta.update]` `min_upgrade_from` for
 the same target-version and update-policy checks before asking RAUC to install.
 RAUC handles the image signature and payload integrity.
+
+## Installed packages
+
+`channel::DirectoryChannel` keeps each application or model package in its own
+directory and selects one of them with a relative symbolic link:
+
+```text
+<root_dir>/versions/<name>-<version>/manifest.json
+<root_dir>/versions/<name>-<version>/manifest.json.sig
+<root_dir>/versions/<name>-<version>/<listed path>
+<root_dir>/current -> versions/<name>-<version>
+```
+
+`<name>` and `<version>` are the signed release name and version, so two
+packages with the same version stay separate. Staged payloads lose their
+`files/` prefix and lie next to the manifest that lists them.
+
+`switch_to` builds the package in `<root_dir>/.partial/`, from copies of the
+staged files, syncs it, and renames it into `versions/`. The staged copy stays
+unchanged, so staging and an interrupted switch can go on with it. An installed
+copy of the same package is replaced unless it is current. A release name may start
+with a dot, so nothing in `versions/` is ever treated as temporary. It then writes the
+temporary link `.current.new`, syncs `root_dir`, renames the link over
+`current`, and syncs `root_dir` again. `root_dir` and the staging directory
+must share a file system.
+
+At every point `current` selects either the old or the new complete package. A
+failure before the last rename leaves the old link in place. A failure of the
+sync after it returns `io_failed` with the new link already visible. The channel
+does not undo the rename. Either way the caller keeps its record of the target
+and repeats the call, also after a restart. An unexpected `current` entry or an
+incomplete package returns `parse_failed` and changes nothing.
+
+The channel checks that the manifest names the package and that every listed
+file is present. It does not check signatures, file digests or compatibility,
+and does not notify the application. The caller does these, removes the staged
+copy after a successful switch, and deletes packages it no longer retains with
+`remove`.
