@@ -38,10 +38,6 @@ delivered repository is a much broader grant than that, made to the whole
 world rather than the client, and made *before* payment. It does not just
 leak rights — it removes the leverage the payment clause was built on.
 
-This is not hypothetical. The report that produced this phase came from an
-adopter who shipped four private client repositories carrying the template
-author's MIT licence and only noticed afterwards.
-
 ## The three answers
 
 | Answer | `LICENSE` becomes | `NOTICE` |
