@@ -593,7 +593,7 @@ class ImageScopedExceptionTest(RepoCase):
             self.assertEqual(self.bad(self.raft, image=True, image_name=name), set(), name)
 
     def test_exception_does_not_apply_to_another_image(self):
-        for name in ("phm-platform/backend", "registry.example:5000/chrislusf/seaweedfs:4.47"):
+        for name in ("example/backend", "registry.example:5000/chrislusf/seaweedfs:4.47"):
             self.assertTrue(self.bad(self.raft, image=True, image_name=name), name)
 
     def test_exception_does_not_apply_outside_an_image_scan(self):

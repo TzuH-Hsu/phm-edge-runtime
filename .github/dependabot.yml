@@ -1,8 +1,5 @@
 # Dependabot configuration
 #
-# Template repo only automates its own workflow dependencies.
-# Adopters should add language-specific ecosystems here.
-#
 # SCHEDULE SCOPE — `schedule:` governs *version* updates only.
 # Dependabot *security* updates are a separate feature: they are raised when an
 # advisory is published, not on this cron. Slowing the cadence below does not
@@ -54,10 +51,6 @@ updates:
       - area:ci
     # Reviewers: Dependabot's `reviewers:` key is deprecated — use
     # .github/CODEOWNERS instead, which also covers human-authored PRs.
-    # Assignees: adopters may want their own login here. Left unset because
-    # this is a template repo and a hardcoded username would be wrong in forks.
-    # assignees:
-    #   - your-username
     groups:
       actions:
         # Majors stay out: a new action major can need a newer runner (a new
