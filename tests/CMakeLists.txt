@@ -27,3 +27,25 @@ foreach(test_name disk_queue_test disk_queue_schema_test)
   target_compile_definitions(${test_name} PRIVATE
     PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
+
+phm_runtime_add_unit_test(common_types_test
+  SOURCES unit/common_types_test.cpp
+  LIBS phm_edge_runtime::phm_edge_runtime
+)
+target_include_directories(common_types_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+
+phm_runtime_add_unit_test(notify_socket_test
+  SOURCES unit/notify_socket_test.cpp
+  LIBS phm_edge_runtime::phm_edge_runtime
+)
+
+foreach(test_name command_source_test settings_test source_json_test update_interfaces_test)
+  phm_runtime_add_unit_test(${test_name}
+    SOURCES unit/${test_name}.cpp
+    LIBS phm_edge_runtime::phm_edge_runtime
+  )
+endforeach()
+foreach(test_name command_source_test settings_test source_json_test)
+  target_compile_definitions(${test_name} PRIVATE
+    PHM_RUNTIME_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+endforeach()

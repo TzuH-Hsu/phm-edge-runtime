@@ -33,9 +33,9 @@ else()
 endif()
 find_package(Threads REQUIRED)
 
+include(Dependencies)
 add_subdirectory(src)
 
 if(BUILD_TESTING)
-  include(Dependencies)
   add_subdirectory(tests)
 endif()
